@@ -1,10 +1,12 @@
 # Banner Season | Political marriages
 
-Recommendation 1 of 12 · M01 · [Handover and review files](README.md)
+Recommendation 1 of 12 · M01 · [Design index and implementation issues](README.md)
 
-Decisions are recorded through 5.2.4. The next question is 5.2.4.1. Examples, balancing values and proposed tests illustrate the design and do not establish additional rules.
+This is the design for future playtests. The decisions through §5.2.4.6 came from the planning sessions. From §5.2.4.7 onward, use the recommended defaults below. Where the original review differs, this brief takes precedence. Examples and tuning values are provisional.
 
-## Agreed decisions
+[Two allies at war](Alliances.md) · [Playtests](Playtests.md) · [Implementation issues](Backlog.md)
+
+## Design decisions
 
 ### Game-wide design principle
 
@@ -20,7 +22,7 @@ Family standing shapes the terms. Rank, wealth, influence, military strength, ea
 
 For example, House Cedar might insist that its heir remain at home. If House Willow wants the couple to live at Willow's court, Cedar may ask for a significant concession.
 
-The exact effects on offices, children, inheritance and the ability to return home remain open. Decision 4 covers how relatives respond to proposed matches.
+Section 5.2.8 covers offices, children, inheritance and return. Decision 4 covers how relatives respond to proposed matches.
 
 ### 2. Finding potential matches
 
@@ -32,7 +34,7 @@ Candidates are persistent people with lives of their own. A person the player me
 
 Agreed on Option D. In a standard campaign, the ruler starts unmarried and without children. Each campaign generates an extended family that can include surviving parents, siblings, aunts, uncles and cousins. The mix of relatives varies from one campaign to the next.
 
-The starting family size, ages, household roles and whether an eligible adult heir is guaranteed remain open. The current rules require an available adult to inherit. A child born in Year 1 reaches 18 in Year 19, later than many current conquest campaigns end.
+Use the [starting household defaults](#generate-a-household-once) below. The current rules require an available adult to inherit. A child born in Year 1 reaches 18 in Year 19, later than many current conquest campaigns end.
 
 ### 3. The role of romance
 
@@ -46,7 +48,7 @@ Agreed on Option C. A ruler can insist on a match, but a sufficiently defiant ad
 
 Responses range from enthusiasm and willing acceptance to reluctance, conditions, opposition and outright defiance. Personality, loyalty, resentment, personal power, existing commitments, family interests and the proposed terms all matter. A ruler can respect an objection, appeal to duty, offer a concession, renegotiate, threaten disinheritance or insist. Pressure can damage relationships even if the relative ultimately complies.
 
-Specific thresholds and consequences remain open. A change to the contract can address a concrete objection, such as losing a promised office by moving abroad.
+Use the [consent and pressure rules](#consent-and-pressure) below. A change to the contract can address a concrete objection, such as losing a promised office by moving abroad.
 
 ### 5.1. Who pays whom?
 
@@ -64,7 +66,7 @@ All seven financial terms are in scope. A contract can use any relevant combinat
 6. Conditional payments when a specified event occurs.
 7. Financial gifts to individuals or the couple as part of a wider personal wealth system.
 
-Whether an obligation passes to a successor, what happens on default and exact values remain open.
+See [settlement, default and succession](#make-the-settlement-last) for how these promises survive a change of ruler.
 
 ### Marriage negotiations on a phone
 
@@ -122,50 +124,128 @@ All four diplomatic agreements are available as part of a settlement. Advisers c
 
 For example, if Cedar has the only road to Rivergate, a wedding could buy peace with Cedar while a separate passage clause lets the player's army use the road. Cedar would only owe troops if the terms also promised military support.
 
-## Under discussion
+### 5.2.4.1. When two allies go to war
 
-### 5.2.4.1. How should an alliance work when two allies go to war?
+The player can support either house or stay neutral. If Cedar attacks Reed, advisers always offer three choices together — **Back Cedar**, **Defend Reed** and **Stay neutral**. Show the main benefit and risk of each choice, including any promises at stake.
 
-**Awaiting Leon’s decision.** If two allies go to war, which obligation takes priority?
+**Staying neutral always lowers relations with both houses.** Show the effect on each relationship before the player decides.
 
-| Option | Rule | Consequence |
+### 5.2.4.2. How much does neutrality hurt relations?
+
+**Agreed on Option C.** Determine the loss separately for each house based on the circumstances of the conflict and the player's existing relationship with that house. Both houses lose trust. Either house may react more strongly.
+
+For example, Reed might have relied on a promise of help to save its last town, while Cedar expected to win without assistance. In that case, Reed could take the refusal harder. The factors and their weights remain open for balancing.
+
+### 5.2.4.3. Can staying neutral cost the player an alliance?
+
+**Agreed on Option C.** After the player stays neutral, each house independently decides whether to keep its alliance with the player, seek new terms or end it. Both houses lose trust even if both keep their pacts.
+
+For example, Reed might still need the player's protection and keep the alliance, while Cedar seeks new terms. See [the separate reactions](Alliances.md#how-each-house-reacts-to-neutrality).
+
+### 5.2.4.4. How can the player respond when an ally proposes new terms?
+
+**Agreed on Option C.** Advisers present up to three distinct responses suited to the player's circumstances and the other house's interests. They can offer an alternative concession alongside accepting or refusing the demand. Show the main benefit and risk of each response.
+
+For example, if Reed demands 500 gold, advisers might suggest paying, promising troops for Reed's next defensive war or refusing and risking the pact. The amount, the promise and the outcome are illustrative.
+
+### 5.2.4.5. Covert aid between allies at war
+
+The player can secretly fund either side or send troops in secret. If the opposing house discovers that the player supported its enemy, it immediately becomes the player's enemy. This applies to both money and troops.
+
+For example, the player secretly pays Reed's soldiers. If Cedar discovers who paid them, Cedar becomes the player's enemy immediately.
+
+### 5.2.4.6. How can a house discover covert aid?
+
+**Agreed on Option C.** Covert aid carries an annual chance of discovery. Events during play can also expose it, for example when a house captures soldiers or intercepts a payment. The amount of aid, the duration of the player's involvement and the houses' espionage capabilities affect the risk. See [the risk model for testing](Alliances.md#from-a-rumour-to-proof).
+
+### 5.2.4.7. Suspicion and investigation
+
+**Option C, selected for playtesting.** A suspicious ruler may investigate privately, confront the player, bluff or plant misleading information. Personality, intelligence, resources, evidence and the ruler's relationship with the player determine the response. Keep suspicion, a ruler's claims and verified facts separate. A bluff cannot create proof. Confirmation immediately makes the opposing house an enemy.
+
+### 5.2.4.8. Public obligations and secret intervention
+
+Use a mutual defence pact with one bounded call per ally per war. The defender has a stronger claim to help. The player still chooses. Supporting the aggressor requires an explicit decision or a named commitment. A public intervention breaks the opposing pact. An independent wedding truce still protects the couple's houses from direct attack through its stated date.
+
+Keep the three public answers in §5.2.4.1. A player who declares neutrality can later offer covert aid from Diplomacy. Both original losses of trust still apply. Discovery ends any surviving opposing pact immediately. The marriage and independent treaties have their own terms. The first possible attack date must be visible.
+
+See [Two allies at war](Alliances.md) for the two-sided conflict, separate house decisions, costs of aid, the path from suspicion to proof and the Rivergate scenarios. The same rules apply to alliances made inside and outside marriage.
+
+### 5.2.5. Personal guarantees
+
+Start with one promise the game can actually check, such as an eligible family member receiving the next available governorship by Year 7. Name the beneficiary, slot, deadline, competing claim and consequence. A caretaker does not satisfy the promise. An existing post can be guaranteed only while the holder remains eligible. No simultaneous command and governorship.
+
+Let the person bargain for a different legal opportunity. If the named town falls or the beneficiary becomes unavailable, offer a substitute, a negotiated release or a recorded breach. Only the beneficiary's accepted substitute discharges the promise. The original deadline survives a change of ruler.
+
+### 5.2.6. Valuables and pledges
+
+Use an existing transferable heirloom first. Name its holder and show the exact talent or bonus that moves with it. A gift changes custody once. A pledge locks the item to one obligation until the displayed return or forfeiture event. Do not offer equipped, unavailable or already pledged property that cannot legally move. Do not duplicate an item or its bonus on death, succession or reload. Defer new treasure classes until an item can be identified, held and returned.
+
+### 5.2.7. Peace guarantees
+
+Let the player nominate a willing, eligible adult as a court guest with a host, purpose and return year. Show any office vacated and the effect on succession before agreement. No automatic substitution, no minors and no implied custody of children. If the host falls or the agreement ends, arrange safe return and update eligibility on arrival. A promise to free a captive requires a real captive and a supported release action. Until then, omit that term.
+
+### 5.2.8. Children, residence and succession
+
+- **Home.** Offer residence with either house when legal. A reigning ruler remains at their seat unless an explicit succession has already happened. Confirm the loss of a local office or command before departure. A banner needs a lawful replacement or must stand down. Someone living abroad cannot govern, command or immediately inherit at home. They can supply dated family news or mediate with the host. An agreed return clause or a negotiated reunion restores availability on arrival, never the old office automatically.
+- **Children.** Suggest the resident house for the child's name and membership. The settlement can name the other house instead. Record each parent and exactly one household for each child. Preserve adoption and existing family history. Household, title claim and eligibility to rule are separate. A move cannot silently change an existing child's home.
+- **Heirs.** Keep adult succession. In the existing ruthless rules a direct child may be designated at 16 but cannot inherit before 18. Other household members must be eligible adults. A named foreign claim needs a documented basis, a trigger, local support and a council decision. Recognise, settle or renounce it. A renunciation binds only the named person unless the settlement expressly covers descendants. No dual rule or automatic capture at death.
+- **Bereavement.** A surviving spouse can remain, return under agreed terms or consider remarriage. Preview custody, support, property, pending claims and the current succession before any move. End personal office guarantees on the holder's death. Preserve specified survivor benefits, settled transfers and house debts. A new wedding never pays out an old clause again.
+
+## Defaults for the first playable version
+
+These complete the earlier decisions. Tune numbers after playtesting. Preserve existing saves and Classic campaigns under their original rules.
+
+### Generate a household once
+
+For a new standard Core campaign, keep the existing adult ruler, unmarried and childless. Generate three to five relatives from a small set of valid family trees. Include at least one available adult sibling or cousin aged 18–35 and vary the other generations. Vary skills, ambitions and roles without putting the only adult heir away from court. Keep at least one candidate for a useful early responsibility. In guided play name an eligible adult using the automatic-heir setting. Respect a strict custom game's manual designation rule. Show anyone without a ready heir the reason and a direct way to prepare.
+
+Generate known rival adults once per campaign. Keep stable identities through meetings, court visits, marriage, command, death and succession. Use one record per person even across courts. Reuse the rival heirs where appropriate. Exclude minors, close kin, existing spouses, ineligible roles and people who cannot consent. Check both family lines, including adoption. Do not rewrite an imported family, infer new parents or change the map seed stream to create new candidates.
+
+### Consent and pressure
+
+A willing adult may accept. A conditional adult identifies one unmet concern. An opposed adult may hear one appeal, receive a revised offer or be left alone. If the ruler insists, record a relationship cost and resolve the adult's decision once against their known interests, bonds, resentment, standing and commitments. An outright refusal ends the attempt. No spending on a failed wedding. Reopening a card must not repeat pressure or reroll a refusal. A material change, such as releasing the person from a conflicting command, can justify a fresh proposal.
+
+### The offer on a phone
+
+The three candidate cards are a shortlist. Each decision on a settlement has at most three actions. Start with **Agree**, **Counter** and **Walk away**. Counter opens up to two complete alternatives and **Back**. Submit one counter per offer. A refusal names the obstacle and ends this exchange. Keep the other house's response and deadline visible. Waiting, closing and inspecting cost nothing. A typical uncontested marriage still takes three taps from an adult's profile.
+
+Use the same preview from Family and Diplomacy. Here is a controlled Year 1 example using the current base terms and two eligible adults. Names and jobs illustrate the proposed cards. Peace dates and relation changes match the current engine.
+
+| Choice | Gain | Cost or drawback |
 | --- | --- | --- |
-| A · Automatic exemption | The two pacts excuse the player from this conflict | Staying neutral honours both agreements |
-| B · Defensive priority | The house attacked has the first claim to aid | Refusing the defender can count as a breach |
-| C · Oldest alliance | The earlier pact takes precedence | The older ally may claim help even when it started the war |
+| Cedar · Kaede | A willing diplomat. Relations −30 → −5. Peace through Year 4. | 20 gold and one court decision. No formal alliance. |
+| Reed · Itsuki | A willing steward. Relations +10 → +35. | Same price. Peace already lasts through Year 6, so zero extra years. |
+| Wait | Keep the money, decision and relative available. | Either candidate may accept another proposal. |
 
-**Proposal only.** The example below explores B. The earlier approvals of B for military commitments and marriage diplomacy do not decide this question. Duration, renewal, succession, assistance limits, mediation and penalties also remain open.
+When a card would remove the last eligible heir or hand someone a sixth town, put that consequence above **Agree**. List all binding terms, donor and recipient, due year, expiry and remedy on the detail sheet. On a crowded sheet, keep the comparison readable and the controls reachable. Recheck both houses, both adults, court time, money, offices, current ownership and promises on confirmation. If anything material changed, show a revised preview and spend nothing until accepted.
 
-**Recommendation for discussion.** Make a formal alliance a mutual defence pact. The house attacked has the stronger claim to help. The player can still break a promise. Use the same rules for rival houses, whether the pact came from a wedding or direct diplomacy.
+### Make the settlement last
 
-- **At signing.** Show the expiry year, what help each house can call for and any conflicts with promises already made. Start with the ten-year term used in the reviewed build. The houses remain bound through a succession. Ending the alliance leaves the marriage intact.
-- **When war starts.** Record which house started the war. A counterattack during that war does not reverse responsibility. The aggressor may ask for voluntary support. Offensive help is owed only if an existing commitment under 5.2.3 covers that operation. Flag incompatible promises before signing either agreement.
-- **When called.** Offer one concrete contribution per ally per war, such as reinforcing a garrison or sending supplies. Show the source, cost, arrival and duration. The game manages delivery. Answering a call cannot trigger another chain of calls or commit the house to an invasion.
-- **When both are allies.** Combine their requests in one decision before the first affected battle. Show which promise applies, any separate truce and the consequences for both alliances. Preview the same consequences before the player attacks an ally of an ally.
-
-**Example for discussion.** Cedar is your oldest ally and your daughter lives at its court. Cedar attacks Rivergate, held by Reed. Reed is also your ally and already controls five of the valley's eight towns.
-
-| Choice | Immediate effect | Diplomatic consequence |
+| Stage | Rule | Failure to test |
 | --- | --- | --- |
-| Defend Reed | Send relief to Rivergate, helping a rival close to victory hold its ground | Honour Reed's pact. Cedar ends its alliance with you. Defensive relief is allowed under the pact and preserves any separate marriage truce with Cedar. |
-| Stay neutral | Keep your forces at home. Your court tries to broker a ceasefire if both sides are willing. | An accepted peace releases you from the call and preserves both pacts. Otherwise Reed ends its alliance over the refusal. |
-| Back Cedar | Help weaken Reed at the cost of sending troops | Keep Cedar's support. Break the pact with Reed and any active truce with Reed. Other houses can cite the betrayal in later negotiations. |
+| Sign | One stable offer produces one agreement. Spend one court decision only on conclusion. Apply agreed immediate transfers together, then update the couple, relations and peace. | Two taps, a stale counter or a reload cannot charge twice or create a second spouse. |
+| Schedule | Give each clause a payer, recipient, source, due year or trigger, end condition and remedy. House obligations survive a succession. Personal terms follow the named beneficiary and stated survivor clause. | A dead person cannot collect a new salary. A house cannot erase its debt by changing rulers. |
+| Collect | Process each due payment once from actual receipts. An income share cannot exceed its source. Reserve nothing twice. Stop after the last due year. | Two claims on the same tolls must never distribute more than the available revenue. |
+| Default | A missed fixed payment records arrears and one opportunity to cure by the next review, substitute a legal concession or accept breach. A variable share of zero income is zero unless guaranteed. | No negative treasury, silent debt forgiveness, compounding loop or repeated annual penalty for the same missed payment. |
+| Inherit | Show the most consequential live obligation. Let the successor honour, seek one revision or repudiate it with visible consequences. Original terms stand until replaced or broken. | Reloading a transition cannot issue a fresh deadline or pay a second instalment. |
 
-Show whether mediation can succeed before the player chooses neutrality. Only offer an automatic ceasefire when both sides accept terms that require no additional concession from the player. A failed defence still counts as honouring the pact if the promised help was sent.
+**Example.** A Year 5 agreement assigns Rivergate's four annual toll gold for Years 6 and 7. With uninterrupted ownership, Willow keeps the town and sends eight gold in total. If the ruler dies after the first payment, the successor owes the second. If the source is lost before Year 7, the unguaranteed share pays zero and the named fallback applies. A fixed four-gold instalment would still be owed.
 
-A further proposal is for a would-be aggressor to consider existing alliances before invading and try to negotiate neutrality in advance. Rival houses need to be able to wage war on each other for this scenario to occur.
+For a negotiated town transfer, move ownership, plots, earned rewards and future gift income together. The outgoing governor vacates office. Keep the town guard in place under the new owner. Move field armies to distinct legal friendly or open tiles before sealing terms, or reject the deal if no safe move exists. Keep named debts with their signatories. Identify blocked promises before agreement. A caretaker holds the seat while a legal appointment is pending. No battle loot, combat experience, duplicate level reward or free soldiers. Check the player's conquest goal immediately after the entire exchange and keep the normal rival warning window.
 
-### Follow-up checks
+### Order of delivery
 
-The proposed phone playtest should check whether the player can compare the options without scrolling at 390 × 664 and finish an uncontested match in three taps from the relative’s profile. This target has not been tested.
-
-For town transfers, settle how to handle the governor, garrison and outstanding promises. The proposed rule is that a negotiated handover grants no battle loot.
+1. Offer real, stable adults from both rival houses, with a willing incoming spouse as the shortest test. Display the peace delta and heir warning. Preserve the opening conquest.
+2. Add the generated extended family, objections, jobs and offers in both directions. Test a refusal and an offer that becomes invalid after save and reload.
+3. Add the dated toll agreement, one counter, a disputed governorship and inherited obligations. Only offer clauses with working fulfilment, default and return paths. Rival treasuries, personal wealth, borrowing and captives each need an actual model before the corresponding terms appear.
+4. Exercise foreign residence, contested succession and an outright sixth-town transfer. Test the final town changing hands through marriage and verify that an income right alone cannot win.
+5. Introduce limited rival wars, calls for aid, covert support and discovery in that order. A single public stand-off can test the first rivalry before full war is possible.
 
 ### Contract terms at a glance
 
-The following overview separates agreed financial, property, military and diplomatic options from potential additional terms. The aim is to give each house something to bargain with and each prospective spouse a way to protect their own interests. A straightforward wedding should be possible without adding optional clauses.
+Use this as a coverage checklist. A straightforward wedding needs no optional clauses.
 
-| Area | Proposed terms | Consequence to show before agreement |
+| Area | Terms | Consequence to show before agreement |
 | --- | --- | --- |
 | Residence | Choose the couple's household and any right to return after bereavement | Who leaves, which positions become vacant and who remains available to inherit |
 | Children | Choose the house and name of future children, with a suggested default based on residence | Which family gains a new branch, separately from eligibility to inherit |
