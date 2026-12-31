@@ -1,0 +1,163 @@
+// Run against a server serving dist/, using BANNER_QA_URL if needed.
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import * as E from '../dist/engine.mjs';
+import {PLAY_SETTINGS} from './balance-players.mjs';
+import {exposedBanner} from './heir-forecast-fixture.mjs';
+import {seedRegressionPreferences,resumeCampaign,revealAction,closeCampaignDialogs} from './campaign-navigation.mjs';
+
+const url=process.env.BANNER_QA_URL||'http://127.0.0.1:4173';
+const key='banner-season-dynasties-v2';
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||chromium.executablePath(),headless:true,args:['--no-sandbox']});
+try{
+  const context=await browser.newContext({viewport:{width:320,height:568},hasTouch:true,reducedMotion:'reduce'});
+  await seedRegressionPreferences(context);
+  const page=await context.newPage(),errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.setDefaultTimeout(7000);
+  await page.goto(url);
+  const saved=()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
+  const install=async s=>{
+    await page.evaluate(({key,s})=>localStorage.setItem(key,JSON.stringify(s)),{key,s});
+    await page.reload();
+    await resumeCampaign(page);
+    await closeCampaignDialogs(page);
+  };
+  const action=async(name,id)=>{
+    const selector=`[data-action="${name}"][data-id="${id}"]`;
+    await revealAction(page,name,selector);
+    await page.locator(selector).filter({visible:true}).first().click();
+  };
+  const checkWidth=async selector=>{
+    assert.ok(await page.locator(selector).evaluate(el=>el.scrollWidth<=el.clientWidth+1),`${selector} scrolls sideways`);
+  };
+  const gold=page.getByRole('button',{name:/^Gold \d+/}),sheet=page.locator('#game-dialog .treasury');
+  const fresh=()=>{const s=E.fresh({...PLAY_SETTINGS,seed:4242});s.enemies=[];return s;};
+  await install(fresh());
+  const before=await saved();
+  assert.ok((await gold.boundingBox()).height>=44);
+  await checkWidth('.game-topbar');
+  await gold.tap();
+  assert.match(await sheet.innerText(),/Gold today\s+60\s+Net change\s+\+8\s+Projected\s+68/);
+  assert.match(await sheet.innerText(),/Willow Home/);
+  await page.screenshot({path:'/tmp/banner-treasury-phone.png'});
+  await checkWidth('#game-dialog');
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await saved(),before);
+
+  await action('diplomacyDialog','reed');
+  const detail=page.locator('#game-dialog .action-card').filter({has:page.locator('[data-arg="trade"]')});
+  assert.match(await detail.innerText(),/\+6 gold per year through Year 5/);
+  assert.match(await detail.innerText(),/45 left now · Year 2 ≈ 59 \(−9\)/);
+  const alliance=page.locator('#game-dialog .action-card').filter({has:page.locator('[data-arg="alliance"]')});
+  assert.match(await alliance.innerText(),/3 gold per paid year through Year 11/);
+  assert.doesNotMatch(await alliance.innerText(),/expedition/i);
+  assert.match(await alliance.innerText(),/20 left now · Year 2 ≈ 31 \(−37\)/);
+  await checkWidth('#game-dialog');
+  assert.deepEqual(await saved(),before);
+  await detail.getByRole('button').click();
+  await closeCampaignDialogs(page);
+  assert.equal((await saved()).gold,45);
+  await gold.focus();
+  await page.keyboard.press('Enter');
+  assert.match(await sheet.innerText(),/Projected\s+59/);
+  await page.keyboard.press('Escape');
+  await page.locator('#end-year').click();
+  assert.match(await page.locator('.year-books').innerText(),/Gold 45 → 59/);
+
+  const s=fresh(),id='rivergate';
+  s.cities.find(c=>c.id===id).owner='you';s.gold=100;
+  for(let n=0;n<3;n++)assert.equal(E.buildProject(s,id,'house'),true);
+  await install(s);
+  await action('openTown',id);
+  const payback=page.locator('#town-screen .town-payback');
+  assert.match(await payback.innerText(),/8 payments of 5 match 40 now.+new owner collects/);
+  await checkWidth('#town-screen');
+  await page.locator('[data-reward="toll-gate"]').tap();
+  await closeCampaignDialogs(page);
+  await gold.tap();
+  const text=await sheet.innerText();
+  assert.match(text,/\+5 Toll gate/);
+  assert.match(text,/Rivergate gift[^+]+\+4/);
+  await checkWidth('#game-dialog');
+
+  const empty=fresh();
+  assert.equal(E.recruitArmy(empty,'ren','willow-home'),true);
+  empty.realm.forecast='drought';empty.gold=0;empty.rivals[0].tradeUntil=1;
+  await install(empty);
+  await gold.tap();
+  assert.match(await sheet.innerText(),/Only 5 available when due. Short by 1/);
+  assert.match(await sheet.innerText(),/No payment in Year 2/);
+  await checkWidth('#game-dialog');
+
+  for(const rules of ['core','classic']){
+    const state=E.fresh({...PLAY_SETTINGS,rules,seed:4242});
+    state.gold=200;state.enemies=[];
+    const reed=state.rivals.find(r=>r.id==='reed');
+    reed.truceUntil=18;
+    if(rules==='core')reed.treaties=1;
+    const price=rules==='core'?60:40;
+    await install(state);
+    await action('diplomacyDialog','reed');
+    assert.match(await alliance.innerText(),new RegExp(`Pay now · ${price} gold · 1 court`));
+    assert.match(await alliance.innerText(),/separate truce lasts through Year 18/);
+    await alliance.getByRole('button').click();
+    await page.locator('#dialog-feedback:not([hidden])').waitFor();
+    const confirmation=await page.locator('#dialog-feedback').innerText();
+    const signed=await saved();
+    assert.equal(signed.gold,200-price);
+    assert.ok(confirmation.includes(`You paid ${price} gold and 1 court decision.`));
+    assert.ok(confirmation.includes('3 gold per paid year through Year 11'));
+    assert.equal(confirmation.includes('Expedition'),rules==='classic');
+    assert.ok(signed.log.some(e=>e.type==='diplomacy'&&e.text===confirmation));
+    assert.match(await alliance.innerText(),/Alliance active/);
+    assert.doesNotMatch(await alliance.innerText(),/Pay now/);
+    assert.equal(await alliance.getByRole('button').isEnabled(),false);
+    await page.keyboard.press('Escape');
+    assert.match(await page.locator('#panel-diplomacy').innerText(),/Alliance active.+3 gold per paid year through Year 11/);
+    signed.year=11;
+    await install(signed);
+    await action('diplomacyDialog','reed');
+    assert.match(await alliance.innerText(),/final alliance year/);
+    await closeCampaignDialogs(page);
+    await gold.tap();
+    assert.match(await sheet.innerText(),/No payment in Year 12/);
+    signed.year=12;
+    await install(signed);
+    await action('diplomacyDialog','reed');
+    assert.doesNotMatch(await alliance.innerText(),/Alliance active|final alliance year/);
+    assert.match(await alliance.innerText(),new RegExp(`Pay now · ${rules==='core'?80:40} gold · 1 court`));
+    assert.match(await alliance.innerText(),/through Year 22/);
+    assert.equal((await alliance.innerText()).includes('Expedition'),rules==='classic');
+  }
+
+  const exposed=exposedBanner({autoHeir:true});
+  assert.ok(E.assignRole(exposed,'ren','Governor','willow-home'));
+  await install(exposed);
+  await gold.tap();
+  assert.match(await page.locator('#dialog-title').innerText(),/Year 1 forecast/);
+  assert.match(await sheet.innerText(),/fatal attack.+before governors/);
+  assert.match(await sheet.innerText(),/Projected\s+60/);
+  assert.doesNotMatch(await sheet.innerText(),/Governor Ren/);
+  await checkWidth('#game-dialog');
+
+  const classic=E.fresh({rules:'classic',fog:false,seed:4242});
+  classic.enemies=[];
+  E.startKnowledge(classic);
+  E.observe(classic,()=>{classic.gold=98765;},{source:'Remote account',location:{x:9,y:1},report:false});
+  assert.notEqual(E.knowledgeView(classic).gold,classic.gold);
+  await page.setViewportSize({width:1024,height:800});
+  await install(classic);
+  await gold.click();
+  assert.doesNotMatch(await sheet.innerText(),/98765/);
+  assert.match(await sheet.innerText(),/latest reported accounts/);
+  await closeCampaignDialogs(page);
+  await action('diplomacyDialog','reed');
+  assert.match(await alliance.innerText(),/Expedition danger falls by up to 8/);
+  assert.doesNotMatch(await page.locator('#dialog-content').innerText(),/98765/);
+  await closeCampaignDialogs(page);
+  await page.locator('#end-year').click();
+  assert.doesNotMatch(await page.locator('.year-books').innerText(),/98765/);
+  assert.deepEqual(errors,[]);
+  console.log('Treasury · 320px touch, keyboard, offers, annual review, town rewards, insufficient funds and private accounts passed.');
+}finally{await browser.close();}

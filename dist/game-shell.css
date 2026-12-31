@@ -40,6 +40,12 @@ html:has(.campaign-game),body.campaign-game{height:100%;overflow:hidden}
 .goal-detail{padding:4px 8px 6px 0;font-size:14px;line-height:1.45}
 .goal-detail p{margin:0 0 6px}
 .goal-chip>.warning{display:block;margin:4px 8px 6px 0;font-size:13px;line-height:1.35}
+.goal-chip .year-danger,.campaign-dock .banner-fate{display:block;width:100%;min-height:44px;margin:4px 0 0;padding:7px 10px;text-align:left;line-height:1.35;font-size:13px;color:#7b3829;background:#fff4e7;border-color:#deb09a;overflow-wrap:anywhere}
+.year-danger b,.banner-fate b{display:block;color:#245d50;margin-top:3px}
+.campaign-dock .banner-fate{max-width:none;margin:0 0 8px;scroll-margin-bottom:72px}
+.goal-chip:has(.year-danger){max-height:38dvh;overflow:auto}
+.return-from-council{min-height:44px;color:#245d50;margin-top:14px}
+.succession-heir-choices button{max-width:100%;overflow-wrap:anywhere}
 .board-alerts{display:grid;gap:6px;margin-top:8px;pointer-events:auto}
 .board-alerts[hidden]{display:none}
 .board-alert{display:grid;grid-template-columns:16px minmax(0,1fr) 14px;gap:8px;align-items:center;width:100%;min-height:44px;padding:8px 12px;text-align:left;font-size:13px;background:#fbf9f0f2;border:1px solid #cdd7bf;border-radius:12px}
@@ -186,3 +192,28 @@ html:has(.campaign-game),body.campaign-game{height:100%;overflow:hidden}
 .card-offer li>span{flex:0 0 28px;font-size:24px;text-align:center;color:#a88941}
 .card-offer strong{font-size:16px}
 .modal .card-offer p{margin:2px 0 0;font-size:14px;line-height:1.4}
+
+/* Treasury · keep Gold in the map header and let the full label respond. */
+#treasury-button{display:flex;gap:6px;align-items:baseline;justify-content:center;min-height:44px;padding:0 6px;align-content:center;border:0;border-radius:8px;background:#ffffff12;color:#fff1bb;font:inherit;font-variant-numeric:tabular-nums}
+#treasury-button:hover:not(:disabled){background:#ffffff26}
+#treasury-button:focus-visible{outline:2px solid #fff1bb;outline-offset:1px}
+#treasury-button span:first-child{align-self:center;font-size:13px;font-weight:400;text-decoration:underline;text-underline-offset:3px}
+#gold{align-self:center}
+.treasury{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.treasury dl{margin:0}
+.treasury dl>div,.treasury h3{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.treasury dl>div{padding:7px 0;font-size:14px}
+.treasury dl>div+div{border-top:1px solid #d9ddcd}
+.treasury dd{margin:0;font-weight:700;color:#254f40}
+.treasury .treasury-summary{border-radius:10px;background:#e7edda;padding:8px 14px}
+.treasury-summary div:last-child{font-weight:700;font-size:18px}
+.treasury h3{margin:18px 0 4px;color:#254f40;font-size:18px}
+.treasury h3 span{font:bold 15px Arial,sans-serif}
+.treasury small,.treasury p{display:block;font-size:13px;line-height:1.45;margin:3px 0;color:#57694f}
+.treasury .treasury-warning{color:#983c26;margin:10px 0;font-weight:700}
+.action-card .treasury-offer{color:#255340;font-weight:600;margin-top:4px}
+@media(max-width:420px){
+  .hud:has(#treasury-button.long)>div,#treasury-button.long{flex-direction:column;align-items:center;gap:0;justify-content:center}
+  .hud:has(#treasury-button.long) dd{font-size:16px}
+}
+#game-dialog:has([data-action="diplomacy"]) #dialog-feedback{margin:14px 20px 0;padding:10px 12px;border-radius:8px;background:#e7edda;color:#254f40;overflow-wrap:anywhere}

@@ -142,7 +142,7 @@ export function cardAmbitionProgress(s){
   const id=value.cards.find(id=>byId.get(id)?.type==='ambition');if(!id)return null;
   const rule=ambitions[id],current=id==='lasting-accord'?(value.peaceYears||0):Math.max(0,(s.legacy.counters[rule.counter]||0)-(value.baseline[rule.counter]||0));
   const claimed=value.claimed.includes(id);
-  return {id,title:byId.get(id).name,detail:`${Math.min(current,rule.target)} / ${rule.target} ${rule.unit} since sealing.`,current:Math.min(current,rule.target),target:rule.target,complete:claimed||current>=rule.target,claimed,reward:`${rule.gold} gold`};
+  return {id,title:byId.get(id).name,detail:`${Math.min(current,rule.target)} / ${rule.target} ${rule.unit} since sealing.`,current:Math.min(current,rule.target),target:rule.target,complete:claimed||current>=rule.target,claimed,gold:rule.gold,reward:`${rule.gold} gold`};
 }
 function claimAmbition(s){
   const p=cardAmbitionProgress(s);if(!p||!p.complete||p.claimed)return false;
@@ -157,6 +157,7 @@ export function recordCardEvent(s,kind,detail={}){
   s.legacy.counters[kind]=Math.min(1e9,s.legacy.counters[kind]+amount);
   claimAmbition(s);return true;
 }
+export const allAtPeace=s=>s.rivals.length>0&&s.rivals.every(rival=>rival.truceUntil>=s.year||rival.allianceUntil>=s.year);
 export function applyCardYear(s){
   ensureLegacy(s);
   if(s.year<=s.legacy.lastAppliedYear)return false;
@@ -168,7 +169,7 @@ export function applyCardYear(s){
   if(m.recovery)for(const a of s.armies)if(a.leaderId===s.ruler&&a.hp>0)a.hp=clamp(a.hp+m.recovery);
   r.injury=Math.max(0,r.injury-m.injuryRecovery);
   if(m.diplomacy)for(const rival of s.rivals)rival.relation=clamp(rival.relation+m.diplomacy,-100,100);
-  const peaceful=s.rivals.length>0&&s.rivals.every(rival=>rival.truceUntil>=s.year||rival.allianceUntil>=s.year);
+  const peaceful=allAtPeace(s);
   if(peaceful)s.legacy.counters.peaceYears++;
   const loadout=s.legacy.loadouts[s.ruler];if(loadout?.sealed&&s.year>loadout.year)loadout.peaceYears=peaceful?loadout.peaceYears+1:0;
   claimAmbition(s);return true;

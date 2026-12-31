@@ -36,6 +36,7 @@ export function createTownScene(host,{reducedMotion=false,onCoin=()=>{},onLayout
 
   function resize(){
     const r=host.getBoundingClientRect();if(!r.width||!r.height)return;
+    if(width===r.width&&height===r.height)return;
     width=r.width;height=r.height;renderer.setSize(width,height,false);
     // Fit the whole plot, with headroom for roofs and coin labels.
     const across=HALF*Math.SQRT2+.18,down=HALF*Math.SQRT2*Math.sin(ELEVATION)+.55,scale=Math.max(across/(width/2),down/(height/2));
@@ -168,5 +169,5 @@ export function createTownScene(host,{reducedMotion=false,onCoin=()=>{},onLayout
     marks.clear();markGeometry.dispose();for(const m of Object.values(materials))m.dispose();
     disposeModels(scene);sun.shadow.map?.dispose();renderer.dispose();renderer.forceContextLoss();canvas.remove();placed.clear();hops.clear();villagers.length=0;
   }
-  return {tap,cheer,setLand,setBuildings,setMarks,tileBox,portraits,dispose,getDiagnostics:()=>({buildings:placed.size,villagers:villagers.length,failed,disposed})};
+  return {tap,cheer,setLand,setBuildings,setMarks,tileBox,resize,portraits,dispose,getDiagnostics:()=>({buildings:placed.size,villagers:villagers.length,failed,disposed})};
 }

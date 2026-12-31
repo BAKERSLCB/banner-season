@@ -87,6 +87,11 @@ export function planPoliticalProtection(s, p, kind) {
   return true;
 }
 
+export function politicalThreatOpportunity(s, p, location) {
+  return activePoliticalThreat(p) && s.year === p.politicalThreat.resolveYear
+    && physicalPosition(location, s.mapSize || 17) && distance(location, p.politicalThreat.location) <= 2;
+}
+
 /**
  * One seeded draw only at the warned due-year opportunity. The kernel commits
  * the returned injury or common death in the same observed transaction. A fatal
@@ -98,7 +103,7 @@ export function advancePoliticalThreat(s, p, {location} = {}) {
   if (s.campaign?.ended || !eligible(p) || !integer(s.year, 1, 10000)
     || !validPoliticalThreat(t, s.year, s.mapSize || 17) || !activePoliticalThreat(p)
     || s.year < t.resolveYear) return unchanged();
-  if (s.year > t.resolveYear || !physicalPosition(location, s.mapSize || 17) || distance(location, t.location) > 2) {
+  if (!politicalThreatOpportunity(s, p, location)) {
     p.politicalThreat = {...t, stage:'escaped', changedYear:s.year};
     note(s, `${p.name}'s warned political threat ends without an attack: ${s.year > t.resolveYear ? 'the interrupted deadline has passed' : 'the local opportunity is absent'}.`, 'politics');
     return {changed:true, death:false, injury:0};

@@ -11,13 +11,10 @@ and Playwright's matching Chromium with its documented Linux system dependencies
 
 The `Model and syntax` job runs every `.mjs` syntax check, changed-line whitespace,
 and `npm test`, including appointments, defence integration, knowledge and mortality.
-Three browser jobs cover every existing suite exactly once without filtering:
-
-| Job | Commands |
-| --- | --- |
-| core | `npm run test:browser`; `npm run test:browser:cards`; `npm run test:browser:realm` |
-| world | `npm run test:browser:3d`; `npm run test:browser:campaign`; `npm run test:browser:touch`; `npm run test:browser:movement` |
-| dynasty | `npm run test:browser:rollout`; `npm run test:browser:milestones`; `npm run test:browser:mortality`; `npm run test:browser:defence`; `npm run test:browser:review` |
+The [browser job matrix](../.github/workflows/verify.yml) lists each suite once.
+The core job includes the succession forecast, treasury and marriage checks
+described in [Playtest A](QA-OFFERS.md). The world job runs the map and adventure
+suites. The dynasty job covers the existing family systems and their interactions.
 
 Browser jobs serve `dist/` locally at port 4173, check server readiness, run each
 suite with a five-minute bound (ten minutes for the software-rendered 3D preview)
@@ -38,7 +35,10 @@ git ls-files -z '*.mjs' | xargs -0 -n 1 node --check
 git diff --check
 npm test
 npm run dev
-# In another terminal, run each browser command from the table above.
+# In another terminal, run the same browser suites in workflow order.
+for suite in $(awk '/^[ ]+suites:/ {$1=""; print}' .github/workflows/verify.yml); do
+  npm run "$suite" || exit 1
+done
 ```
 
 CI additionally checks the entire proposed diff with

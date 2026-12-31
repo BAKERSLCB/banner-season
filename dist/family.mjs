@@ -1,13 +1,14 @@
 import {checkpointRoleTime,bindRoleTime} from './action-time.mjs';
-import {stopAdultInitiative,remainingRoleActions,restoreAdultInitiative} from './adult-initiative.mjs';
-import {witnessKnowledge,witnessDeath,inheritRulerKnowledge,beginObservation,endObservation,remotePerson,personLocation,locallyKnown} from './knowledge.mjs';
+import {adultInitiativeEligible,stopAdultInitiative,remainingRoleActions,restoreAdultInitiative} from './adult-initiative.mjs';
+import {witnessKnowledge,witnessDeath,inheritRulerKnowledge,beginObservation,endObservation,remotePerson,personLocation,locallyKnown,knowledgeView} from './knowledge.mjs';
 import {ensureGrief} from './grief.mjs';
-import {cancelPendingAppointmentOrders,endUnavailableCommand,appointmentForPerson,appointmentFor} from './appointments.mjs';
+import {cancelPendingAppointmentOrders,endUnavailableCommand,appointmentActor,appointmentForPerson,appointmentFor} from './appointments.mjs';
 import {ensureLegacy, recordCardEvent} from './cards.mjs';
 import {woundDeathRisk, ruthless} from './mortality.mjs';
-import {activeIllness, advanceIllness, planIllnessCare} from './illness.mjs';
-import {systemOn} from './rules.mjs';
-import {activePoliticalThreat, beginPoliticalThreat, advancePoliticalThreat, planPoliticalProtection} from './political-threat.mjs';
+import {activeIllness, advanceIllness, illnessDeathRisk, planIllnessCare} from './illness.mjs';
+import {isCore, systemOn} from './rules.mjs';
+import {marriageObstacle, marriageTerms, marriageTreaty, joinHousehold} from './marriage.mjs';
+import {activePoliticalThreat, beginPoliticalThreat, advancePoliticalThreat, planPoliticalProtection, politicalThreatOpportunity, politicalThreatRisk} from './political-threat.mjs';
 import {stewardshipSuccessionSnapshot, recordStewardshipSuccession, invalidateStewardship} from './campaign.mjs';
 import {
   clamp, rnd, uid, note, person, ruler, living, ownedCities,
@@ -38,6 +39,9 @@ function available(p) {
 function away(s, p) { return (p?.awayUntil || 0) >= s.year; }
 function leading(s, id) { return (s.armies || []).find(a => a.leaderId === id); }
 function onExpedition(s, id) { return s.expedition?.party?.includes(id); }
+function expeditionEndsWith(s, id) {
+  return s.expedition && (onExpedition(s, id) || s.expedition.armyId === leading(s, id)?.id);
+}
 function grow(p, attr, amount = 1) { p.attrs[attr] = clamp(p.attrs[attr] + amount, 1, 12); }
 function deed(p, text) { if (!p.deeds.includes(text)) p.deeds.push(text); }
 function addGrievance(s, p, reason, amount) {
@@ -64,13 +68,16 @@ function readyForRule(s, p) {
   return available(p) && p.id !== s.ruler && p.age >= 18 && !away(s, p) && !onExpedition(s, p.id)
     && (s.settings?.autoHeir || !remotePerson(s,p.id)) && !(ruthless(s) && Object.hasOwn(s.legacy?.loadouts || {}, p.id));
 }
+function replacementHeir(s) {
+  if (!canPlay(s) || readyForRule(s, person(s, s.heir))) return null;
+  const adults = s.people.filter(p => readyForRule(s, p)).sort((a, b) => b.age - a.age);
+  return adults.find(p => p.parent === s.ruler) || adults[0];
+}
 
 /** Campaigns with an automatic heir never lose a dynasty to an unmade choice.
  * A player's own ready choice always stands; this only fills a gap. */
 export function keepHeir(s) {
-  if (!canPlay(s) || readyForRule(s, person(s, s.heir))) return false;
-  const adults = s.people.filter(p => readyForRule(s, p)).sort((a, b) => b.age - a.age);
-  const next = adults.find(p => p.parent === s.ruler) || adults[0];
+  const next = replacementHeir(s);
   if (!next || next.id === s.heir) return false;
   s.heir = next.id;
   note(s, `${next.name} stands next in line. You can choose another heir in Family.`, 'family');
@@ -84,6 +91,78 @@ export function successionReadiness(s) {
     : onExpedition(s, heir.id) ? `${heir.name} must return from the expedition to inherit.`
     : !ready && remotePerson(s,heir.id) ? `${heir.name} is absent. Recall them to the ruler before they can inherit; there is no regency.` : !ready ? `${heir.name} cannot inherit.` : `${heir.name} can carry the banner if the ruler dies.`;
   return {heirId: heir?.id || null, ready, reason, woundRisk: woundDeathRisk(s, ruler(s))};
+}
+
+// Appointments and visits act before rivals and birthdays. Flag travel from
+// received records only. A future route, arrival or departure is not certain.
+function afterPendingOrders(s,forecast) {
+  if(!s.knowledge||s.settings.autoHeir||!forecast.heirId)return forecast;
+  const p=person(s,forecast.heirId),assignment=appointmentForPerson(s,p.id);
+  if(!available(p)||away(s,p)||onExpedition(s,p.id))return forecast;
+  if(assignment){
+    const due=assignment.status!=='pending'||s.appointments.orders.some(o=>o.appointmentId===assignment.id&&o.status==='pending'&&o.arrivalYear<=s.year);
+    if(!due||!(appointmentActor(s,assignment)?.ap>0))return forecast;
+  }else{
+    if(!adultInitiativeEligible(s,p)||activeIllness(p)||p.injury>0)return forecast;
+    const activity=p.initiative,goal=s.personalGoals?.goals.find(g=>g.personId===p.id);
+    if(activity&&(activity.status!=='active'||!activity.actor.ap))return forecast;
+    const visit=activity?.lastVisitYear!==s.year&&(activity?.activity==='visit'||goal?.kind==='bond'||!goal&&p.trait==='Steadfast');
+    if(!visit&&activity?.activity!=='return')return forecast;
+  }
+  return {...forecast,presenceMayChange:true};
+}
+
+/** If the ruler died now, from the household's received information. Death
+ * releases the ruler's expedition before the automatic heir check. A voluntary
+ * handover still requires the actual designated heir to be ready. */
+export function successionForecast(source,{afterOrders=false}={}) {
+  let s = knowledgeView(source);
+  if (expeditionEndsWith(s, s.ruler)) s = {...s, expedition:null};
+  const next = s.settings.autoHeir && replacementHeir(s);
+  const {heirId, ready, reason} = successionReadiness(next ? {...s, heir:next.id} : s);
+  const forecast = {heirId, ready, reason:next ? `${next.name} inherits automatically if the ruler dies.` : reason, automatic:Boolean(next)};
+  return afterOrders ? afterPendingOrders(s,forecast) : forecast;
+}
+
+const rulerLifespan = s => clamp(s.settings?.lifespan || 72, 50, 100);
+
+/** Known risks after rival moves, in yearFamily order. The calendar changes
+ * (including envoy returns) before keepHeir, birthdays happen before illness.
+ * Do not simulate turns or sample whether another relative survives first. */
+export function annualSuccessionRisks(source) {
+  const s = knowledgeView(source);
+  if (!canPlay(s) || s.expedition || s.event) return [];
+  const current = ruler(s), lifespan = rulerLifespan(s);
+  if (current.age + 1 < lifespan && !woundDeathRisk(s,current)
+    && !activeIllness(current) && !activePoliticalThreat(current)) return [];
+  const next = {...s, year:s.year + 1};
+  const replacement = next.settings.autoHeir && replacementHeir(next);
+  if (replacement) next.heir = replacement.id;
+  next.people = s.people.map(p => ({...p, age:p.age + 1}));
+  const r = ruler(next), risks = [];
+  const illness = p => systemOn(next,'illness') && p.illness?.resolveYear === next.year && illnessDeathRisk(next,p);
+  const plot = p => systemOn(next,'politics') && politicalThreatOpportunity(next,p,personLocation(next,p.id)) && politicalThreatRisk(next,p).death;
+  function add(cause, deathRisk) {
+    if (!deathRisk) return;
+    const succession = afterPendingOrders(s,successionForecast(next));
+    if (succession.ready && replacement?.id === succession.heirId) succession.automatic = true;
+    const heir = succession.ready && person(next, succession.heirId);
+    const afterWounds = cause === 'wounds' || cause === 'politics';
+    const conditional = Boolean(succession.presenceMayChange || heir && (illness(heir)
+      || afterWounds && woundDeathRisk(next,heir)
+      || cause === 'politics' && plot(heir)));
+    risks.push({cause, deathRisk, succession, conditional});
+  }
+  add('illness', illness(r));
+  if (r.age >= lifespan) {
+    add('age', 100);
+    return risks;
+  }
+  // Other relatives reach their old-age limit before the ruler's wounds resolve.
+  for (const p of next.people) if (p.age >= lifespan + 4) p.role = 'Deceased';
+  add('wounds', woundDeathRisk(next,r));
+  add('politics', plot(r));
+  return risks;
 }
 
 export function children(s, parentId = s.ruler) {
@@ -236,6 +315,17 @@ export function familyActionInfo(s, action, id = null, arg = null) {
       info.label = 'Arrange marriage';
       if (p.age < 18) return deny('Marriage is available at age 18.');
       if (p.spouse && person(s, p.spouse)?.role !== 'Deceased') return deny(`${p.name} is already married.`);
+      if (isCore(s)) {
+        if (!available(r)) return deny('The ruler is unavailable to agree to this match.');
+        const house = s.rivals.find(v => v.id === (arg ?? 'cedar'));
+        const obstacle = marriageObstacle(s, p, house);
+        if (obstacle) return deny(obstacle);
+        if (remotePerson(s, p.id)) return deny('Recall this relative before arranging a marriage.');
+        // Keep an eligible match visible when only the price blocks agreement.
+        info.candidateId = house.candidate.id;
+        info.reason = `${gold} gold + ${court} court decision. ${house.candidate.name} joins House Willow.`;
+        break;
+      }
       if (!(s.rivals || []).some(v => v.id === (arg || 'cedar'))) return deny('Choose an existing rival household for the alliance.');
       info.reason = '20 gold + 1 court decision. A spouse joins the family, relations improve and a three-year truce begins.';
       break;
@@ -516,7 +606,41 @@ export function resolveClaim(s, id, choice = 'pardon') {
   return true;
 }
 
+/** Pure snapshots shared by Family and Diplomacy. No waiting or closing action is needed. */
+export function marriageOffers(s, id) {
+  const offers = [], reasons = new Set();
+  if (!isCore(s)) return {offers, reason: 'Classic campaigns arrange marriage directly.'};
+  const heirReady = readyForRule(s, person(s, s.heir));
+  const current = successionForecast(s);
+  for (const house of s.rivals) {
+    const info = familyActionInfo(s, 'marry', id, house.id);
+    if (!info.allowed) reasons.add(info.reason);
+    if (!info.candidateId) continue;
+    // A guided household may gain a different fallback heir even when its
+    // designated heir and their availability have not changed.
+    const after = s.settings.autoHeir && !heirReady
+      ? successionForecast({...s, people: [...s.people, house.candidate]}) : current;
+    offers.push(marriageTerms(s, person(s, id), house, info, {heirReady, current, after}));
+    if (offers.length === 3) break;
+  }
+  const reason = offers.length ? offers[0].reason : [...reasons].join(' ') || 'No neighbouring court is available.';
+  return {offers, reason};
+}
+
+/** Requote before spending. Even a still-legal match needs fresh agreement if its terms changed. */
+export function acceptMarriage(s, id, offer) {
+  if (!offer || !offer.allowed) return false;
+  const current = marriageOffers(s, id).offers.find(o => o.houseId === offer.houseId);
+  if (!current?.allowed || Object.keys(current).some(k => current[k] !== offer[k])) return false;
+  const p = person(s, id), house = s.rivals.find(v => v.id === current.houseId);
+  s.gold -= current.gold;
+  s.court -= current.court;
+  const partner = joinHousehold(house, p);
+  return celebrateMarriage(s, p, partner, house, current);
+}
+
 export function marry(s, id, alliance = 'cedar') {
+  if (isCore(s)) return acceptMarriage(s, id, marriageOffers(s, id).offers.find(o => o.houseId === alliance));
   if (!pay(s, 'marry', id, alliance)) return false;
   const p = person(s, id);
   const house = s.rivals.find(v => v.id === alliance);
@@ -525,17 +649,28 @@ export function marry(s, id, alliance = 'cedar') {
   const partner = normalizePerson({id: uid(s, 'spouse'), name, age: Math.max(18, p.age + Math.floor(rnd(s) * 7) - 3),
     role: 'Diplomat', trait: 'Thoughtful', spouse: p.id, marriedInto: true, originHouse: alliance,
     attrs: {leadership: 3, martial: 2, stewardship: 3, diplomacy: 4}, ambition: 'Keep peace between our houses'});
+  return celebrateMarriage(s, p, partner, house);
+}
+
+function celebrateMarriage(s, p, partner, house, terms) {
   partner.bonds[p.id] = 45;
   p.bonds[partner.id] = 45;
   p.spouse = partner.id;
   s.people.push(partner);
-  house.relation = clamp(house.relation + 25, -100, 100);
-  house.truceUntil = Math.max(house.truceUntil || 0, s.year + 3);
+  const treaty = terms || marriageTreaty(s, house);
+  house.relation = treaty.relationAfter;
+  house.truceUntil = treaty.truceAfter;
   p.resentment = clamp(p.resentment - 10);
   p.stress = clamp(p.stress - 10);
-  deed(p, `Marriage alliance with ${house.name}`);
+  deed(p, terms ? `Married ${partner.name} of ${house.name} in year ${s.year}` : `Marriage alliance with ${house.name}`);
+  if (terms) deed(partner, `Married ${p.name} of ${terms.home} in year ${s.year}`);
   recordCardEvent(s, 'marriage', {personId:p.id});
-  note(s, `${p.name} marries ${partner.name} of ${house.name}. Their spouse joins the household as a diplomat; a three-year truce is agreed.`, 'family');
+  if (terms) {
+    const peace = terms.peaceAdded ? `Peace now lasts through Year ${terms.peaceAfter}.` : 'The existing peace is unchanged.';
+    note(s, `${p.name} marries ${partner.name} of ${house.name}. ${partner.name} joins ${terms.home} as a ${partner.role.toLowerCase()}. ${peace}`, 'family');
+  } else {
+    note(s, `${p.name} marries ${partner.name} of ${house.name}. Their spouse joins the household as a diplomat; a three-year truce is agreed.`, 'family');
+  }
   return true;
 }
 
@@ -721,7 +856,7 @@ function resolveDeathInternal(s, id, cause) {
   if (cause === 'politics' && (!activePoliticalThreat(p) || s.year!==p.politicalThreat.resolveYear || p.politicalThreat.plan!=='none')) return false;
   checkpointRoleTime(s,p);
   // A fatal expedition ends immediately; survivors return without its unbanked loot.
-  if (s.expedition && (s.expedition.party?.includes(id) || s.expedition.armyId === leading(s, id)?.id)) {
+  if (expeditionEndsWith(s, id)) {
     s.expedition = null;
     note(s, 'The expedition is abandoned. Its unbanked treasure is lost.', 'expedition');
   }
@@ -799,6 +934,45 @@ function fulfilledAmbition(p) {
     || (p.ambition === 'Win renown' && p.deeds.length > 0);
 }
 
+const governorIncome=(p,craft)=>p.attrs.stewardship+Math.floor(craft/5);
+function learnWithAge(p){
+  if(p.age>=6&&p.age<=18&&p.age%3===0)grow(p,p.education);
+}
+function learnFromOffice(s,p){
+  if(s.year%4===0)grow(p,p.role==='Governor'?'stewardship':'diplomacy');
+}
+function teachPupil(s,p){
+  if(p.role!=='Mentor'||away(s,p)||s.year%3!==0)return null;
+  const pupil=children(s).filter(c=>available(c)&&c.age<p.age&&!away(s,c))
+    .sort((a,b)=>a.attrs[a.education]-b.attrs[b.education])[0];
+  if(pupil)grow(pupil,pupil.education);
+  return pupil;
+}
+// Study can raise stewardship just before a governor collects. Work on copies
+// of only the attributes and ages that can change the deterministic amount.
+export function nextGovernorReceipts(s){
+  const receipts=[];
+  let craft=s.traditions.craft;
+  if(!s.people.some(p=>p.role==='Governor'))return {receipts,craft};
+  const people=living(s).map(p=>({...p,age:p.age+1,attrs:{...p.attrs}}));
+  const next={...s,people,year:s.year+1};
+  for(const p of people)learnWithAge(p);
+  for(const p of people){
+    if(!available(p)||away(next,p))continue;
+    if(p.role==='Governor'&&!appointmentForPerson(next,p.id)){
+      const city=occupiedOffice(next,p);
+      if(city?.owner==='you'){
+        receipts.push({name:p.name,town:city.name,amount:governorIncome(p,craft)});
+        craft++;
+        learnFromOffice(next,p);
+      }
+    }
+    if(p.role==='Diplomat')learnFromOffice(next,p);
+    teachPupil(next,p);
+  }
+  return {receipts,craft};
+}
+
 export function yearFamily(s) {
   if (!canPlay(s)) return;
   const oldRulerId = s.ruler;
@@ -812,12 +986,11 @@ export function yearFamily(s) {
       normalizePerson(p);
       p.age++;
       if (p.age === 16) note(s, `${p.name} turns 16 and can now be named heir.`, 'family');
+      learnWithAge(p);
       if (p.age === 18) {
-        grow(p, p.education);
         if (!p.quirks.includes('Coming of age')) p.quirks.push('Coming of age');
         note(s, `${p.name} comes of age. Adult appointments and marriage are now possible.`, 'family');
       }
-      if (p.age >= 6 && p.age < 18 && p.age % 3 === 0) grow(p, p.education);
       const prior = p.illness && structuredClone(p.illness);
       const outcome = systemOn(s,'illness') ? advanceIllness(s,p,{stressAtTransition:p.stress}) : {death:false};
       if (outcome.death) {
@@ -843,25 +1016,21 @@ export function yearFamily(s) {
         clearOffice(s, p.id); p.role = 'Child';
         addGrievance(s, p, 'Lost their governorship', 8);
       } else if (!away(s, p)) {
-        const bonus = p.attrs.stewardship + Math.floor(s.traditions.craft / 5);
+        const bonus = governorIncome(p, s.traditions.craft);
         s.gold += bonus;
-        if (s.year % 4 === 0) grow(p, 'stewardship');
+        learnFromOffice(s,p);
         s.traditions.craft++;
         note(s, `${p.name}’s stewardship brings ${bonus} extra gold from ${city.name}.`, 'realm');
       }
     }
     if (p.role === 'Diplomat' && !away(s, p)) {
       for (const rival of s.rivals || []) rival.relation = clamp(rival.relation + Math.max(1, Math.floor(p.attrs.diplomacy / 2)), -100, 100);
-      if (s.year % 4 === 0) grow(p, 'diplomacy');
+      learnFromOffice(s,p);
     }
-    if (p.role === 'Mentor' && !away(s, p) && s.year % 3 === 0) {
-      const pupil = children(s).filter(c => available(c) && c.age < p.age && !away(s, c))
-        .sort((a, b) => a.attrs[a.education] - b.attrs[b.education])[0];
-      if (pupil) {
-        grow(pupil, pupil.education);
-        pupil.bonds[p.id] = clamp((pupil.bonds[p.id] || 0) + 8, -100, 100);
-        note(s, `${p.name} mentors ${pupil.name}; their ${pupil.education} improves.`, 'family');
-      }
+    const pupil = teachPupil(s,p);
+    if (pupil) {
+      pupil.bonds[p.id] = clamp((pupil.bonds[p.id] || 0) + 8, -100, 100);
+      note(s, `${p.name} mentors ${pupil.name}; their ${pupil.education} improves.`, 'family');
     }
     fulfilPromise(s, p);
     if (p.promise && !p.promise.fulfilled && !p.promise.broken && s.year > p.promise.due) {
@@ -906,7 +1075,7 @@ export function yearFamily(s) {
     }finally{endObservation(s,observation,'Annual household account.');}
   }
 
-  const lifespan = clamp(s.settings?.lifespan || 72, 50, 100);
+  const lifespan = rulerLifespan(s);
   const r = ruler(s);
   if (r.age >= lifespan) {
     resolveDeath(s, r.id, 'age');

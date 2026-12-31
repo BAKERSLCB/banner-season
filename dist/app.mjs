@@ -1,5 +1,6 @@
 import {detectMoment,shouldShowMoment} from './moment-events.mjs';
 import * as E from './engine.mjs';
+import {signedGold,treasuryOfferLine} from './treasury.mjs';
 import {createGameShell} from './game-shell.mjs';
 import {createCampaignView} from './campaign-view.mjs';
 import {createCampaignMoments} from './campaign-moments.mjs';
@@ -9,6 +10,7 @@ import {currentGoal} from './guide.mjs';
 import {createTownScreen} from './town-screen.mjs';
 import {createDungeonScreen} from './dungeon-screen.mjs';
 import {adventureSheet,adventureJournal,missionAt} from './adventure-sheet.mjs';
+import {marriageSheet, marriageTreasury} from './marriage-sheet.mjs';
 import {cue,audioDiagnostics} from './sound.mjs';
 import {drift,fireworks,celebrationDiagnostics} from './celebrate.mjs';
 
@@ -106,7 +108,7 @@ let draftCards = new Set();
 let unlockNotices = [];
 let inheritanceRuler = s.ruler;
 let inheritancePrompt = false;
-let yearStart = null;
+let yearAccount = null;
 
 try {
   const raw = localStorage.getItem(PROFILE_KEY);
@@ -344,6 +346,45 @@ function campaignMemory(){
   if(!issuerContext.memory)issuerContext.memory=E.issuerKnowledgeView(issuerContext.source,issuerContext.source.ruler);
   return issuerContext.memory;
 }
+
+function inheritanceText(forecast,conditional=false) {
+  const rulerName=named(s.ruler);
+  if(forecast.presenceMayChange){
+    const heir=named(forecast.heirId);
+    return `${heir} ${forecast.ready?'may travel first':'is away but may return'}. If ${rulerName} dies, ${heir} must be alive and nearby to inherit. Otherwise the dynasty ends.`;
+  }
+  if(!forecast.ready)return `${forecast.reason} If ${rulerName} dies, the dynasty ends.`;
+  const heir=named(forecast.heirId);
+  return `If ${rulerName} dies, ${heir} inherits${forecast.automatic?' automatically':''}${conditional?' if still alive':''}.`;
+}
+
+function commanderFate(id,afterOrders=false) {
+  if(id===s.ruler)return inheritanceText(E.successionForecast(s,{afterOrders}));
+  return `If ${named(id)} dies, ${named(s.ruler)} still rules.${id===s.heir?' You lose your named heir.':''}`;
+}
+
+function yearDanger() {
+  const lines=[];
+  // Rivals act before birthdays, healing or the return of an envoy.
+  const hits=E.incomingBattleRisks(s);
+  for(const hit of hits) {
+    const enemy=s.enemies.find(e=>e.id===hit.enemyId);
+    lines.push(`${enemy.name} could attack ${named(hit.leaderId)}. Death risk ${hit.deathRisk}%. ${commanderFate(hit.leaderId,true)}`);
+  }
+  const causes={illness:'illness',age:'old age',wounds:'wounds',politics:'a political attack'};
+  for(const risk of E.annualSuccessionRisks(s)) {
+    const conditional=risk.conditional||hits.some(hit=>hit.leaderId===risk.succession.heirId);
+    lines.push(`${hits.length?'After birthdays, ':''}${named(s.ruler)} has a ${risk.deathRisk}% chance of dying from ${causes[risk.cause]}. ${inheritanceText(risk.succession,conditional)}`);
+  }
+  return lines.join(' ');
+}
+
+function successionAlert() {
+  if(isEnded())return '';
+  const danger=yearDanger();
+  if(danger)return `<button id="succession-alert" class="year-danger" data-action="reviewSuccession" data-id="year" aria-label="Succession council" aria-describedby="year-risk" ${busy?'disabled':''}><span id="year-risk">End year · ${esc(danger)}</span><b>Succession council ›</b></button>`;
+  return E.ruthless(s)&&!E.successionForecast(s).ready?'<small id="succession-alert" class="warning">No ready successor. Ruler death ends this campaign.</small>':'';
+}
 function renderKnown() {
   renderCardNotices();
   const ruler = E.ruler(s);
@@ -355,13 +396,14 @@ function renderKnown() {
   $('year').textContent = s.year;
   $('generation').textContent = s.generation;
   $('gold').textContent = Math.floor(s.gold);
+  $('treasury-button').disabled=busy;
+  $('treasury-button').classList.toggle('long',s.gold>=1000||s.year>=100);
   $('phase').textContent = isEnded() ? 'A chapter closes' : busy ? 'Armies are moving…' : army?.ap ? 'Your move' : 'Out of actions this year';
   const progress = E.objectiveProgress(s);
-  const succession = E.successionReadiness(s);
   const illness=E.illnessOutlook(s,ruler);
   const political=E.politicalThreatOutlook(s,ruler);
   const goal=currentGoal(s),step=goal.step;
-  $('objective').innerHTML = `<div class="goal-row"><button class="goal-title" data-action="toggleGoal" aria-expanded="${goalOpen}"><small>${step?`First steps · ${step.number} of ${step.total}`:s.settings.ambition==='legacy'?'Dynasty ambition':'Campaign ambition'}</small><strong>${esc(goal.title)}</strong></button>${step?(step.target?button('Show me','showGoal','',{disabled:busy,primary:true}):''):`<span class="badge">${esc(progress.current)} / ${esc(progress.target)}</span>`}</div>${goalOpen?`<div class="goal-detail"><p>${esc(goal.detail)}</p>${step?`<p><strong>Then: ${esc(progress.title)}.</strong> ${esc(progress.detail)}</p>`:''}</div>`:''}${E.ruthless(s) && !isEnded() && (!succession.ready || succession.woundRisk) ? `<small id="succession-alert" class="warning">${!succession.ready ? 'No ready successor: ruler death ends this campaign.' : ''}${succession.woundRisk ? ` Wound death risk at year end: ${succession.woundRisk}%.` : ''}</small>` : ''}${illness.active&&!isEnded()?`<small id="illness-alert" class="warning">${esc(ruler.name)}: ${illness.overdue?'dated illness condition and outcome are unconfirmed. Read an updated account.':`recorded illness ${esc(titleCase(illness.stage))} · ${illness.risk}% illness death risk. Inspect care choices before ending the year.`}</small>`:''}${political.active&&!isEnded()?`<small id="political-threat-alert" class="warning">${esc(ruler.name)}: ${political.overdue?'dated political outcome is unconfirmed. Read an updated account.':`recorded political threat · opportunity Year ${political.outcomeYear}. Inspect protection and conciliation choices.`}</small>`:''}`;
+  $('objective').innerHTML = `<div class="goal-row"><button class="goal-title" data-action="toggleGoal" aria-expanded="${goalOpen}"><small>${step?`First steps · ${step.number} of ${step.total}`:s.settings.ambition==='legacy'?'Dynasty ambition':'Campaign ambition'}</small><strong>${esc(goal.title)}</strong></button>${step?(step.target?button('Show me','showGoal','',{disabled:busy,primary:true}):''):`<span class="badge">${esc(progress.current)} / ${esc(progress.target)}</span>`}</div>${goalOpen?`<div class="goal-detail"><p>${esc(goal.detail)}</p>${step?`<p><strong>Then: ${esc(progress.title)}.</strong> ${esc(progress.detail)}</p>`:''}</div>`:''}${successionAlert()}${illness.active&&!isEnded()?`<small id="illness-alert" class="warning">${esc(ruler.name)}: ${illness.overdue?'dated illness condition and outcome are unconfirmed. Read an updated account.':`recorded illness ${esc(titleCase(illness.stage))} · ${illness.risk}% illness death risk. Inspect care choices before ending the year.`}</small>`:''}${political.active&&!isEnded()?`<small id="political-threat-alert" class="warning">${esc(ruler.name)}: ${political.overdue?'dated political outcome is unconfirmed. Read an updated account.':`recorded political threat · opportunity Year ${political.outcomeYear}. Inspect protection and conciliation choices.`}</small>`:''}`;
   const battleStamp = s.lastBattle ? `${s.year}:${JSON.stringify(s.lastBattle)}` : '';
   if(battleStamp && battleStamp !== lastBattleStamp){lastBattleStamp=battleStamp;battleUntil=Date.now()+700;setTimeout(()=>{if(Date.now()>=battleUntil)render();},750);}
   view?.update(s,{preview,selectedTile,reachable:army?E.reachable(s):[],busy,battle:Date.now()<battleUntil?s.lastBattle:null,goal:!busy&&step?.target&&!(selectedTile?.x===step.target.x&&selectedTile.y===step.target.y)?step.target:null});
@@ -384,6 +426,8 @@ function renderKnown() {
   $('ap').setAttribute('aria-label', `${army?.ap || 0} of ${s.settings.actions} action points`);
   $('restart').disabled = busy;
   $('end-year').disabled = busy || isEnded() || !hasCampaign();
+  if($('year-risk'))$('end-year').setAttribute('aria-describedby','year-risk');
+  else $('end-year').removeAttribute('aria-describedby');
   $('end-year').title = s.expedition ? 'Return from the expedition before ending the year.' : s.event ? 'Resolve the current household event before the next year.' : `Rivals finish their actions. Everyone ages one year.${illness.active?' '+illness.description:''}${political.active?` Political threat: ${political.overdue?'outcome unconfirmed; read an updated account.':`opportunity Year ${political.outcomeYear}; inspect the dated warning and response choices.`}`:''}`;
   $('end-year').textContent = s.expedition ? s.expedition.dungeon ? 'Dungeon' : 'Expedition' : s.event ? 'Decide event' : 'End year';
   const rulerArmy=s.armies.find(a=>a.leaderId===s.ruler);
@@ -431,7 +475,8 @@ function attackMarkup(preview,city) {
   const army=currentArmy(),enemy=s.enemies.find(e=>e.hp>0&&e.x===selectedTile.x&&e.y===selectedTile.y),theirs=enemy?.troops||(city?GARRISON:null);
   const won=preview.holds<=0,result=!won?`They hold with ${Math.round(preview.holds)} strength left`:preview.takes?'You take the town':preview.garrison?'You beat them, but the garrison remains':'You beat them';
   const loss=!preview.received?preview.leaves?'No losses':'You lose no strength':preview.received>=army.hp?'Your whole banner may fall':`You lose ${Math.round(preview.received)} of your ${Math.round(army.hp)} strength`;
-  return `<dl class="forecast"><div data-good="${won}"><dt>Result</dt><dd>${result}</dd></div><div data-good="${!(preview.deathRisk>0)}"><dt>Risk</dt><dd>${loss}${preview.leaves?`, and ${preview.leaves} stay to hold the town`:''}${preview.deathRisk>0?`. ${esc(named(army.leaderId))}’s death risk is ${preview.deathRisk}%`:''}</dd></div></dl>${matchupLine(army.troops,theirs)}${fold('forecast','The numbers','',`<p>${esc(preview.detail)}</p>${matchupMarkup(army.troops,theirs)}`)}`;
+  const fate=preview.deathRisk>0?`<button class="banner-fate" data-action="reviewSuccession" data-id="attack" aria-label="Succession council" aria-describedby="battle-risk battle-fate" ${busy?'disabled':''}><span id="battle-fate">${esc(commanderFate(army.leaderId))}</span><b>Succession council ›</b></button>`:'';
+  return `<dl id="battle-risk" class="forecast"><div data-good="${won}"><dt>Result</dt><dd>${result}</dd></div><div data-good="${!(preview.deathRisk>0)}"><dt>Risk</dt><dd>${loss}${preview.leaves?`, and ${preview.leaves} stay to hold the town`:''}${preview.deathRisk>0?`. ${esc(named(army.leaderId))}’s death risk is ${preview.deathRisk}%`:''}</dd></div></dl>${fate}${matchupLine(army.troops,theirs)}${fold('forecast','The numbers','',`<p>${esc(preview.detail)}</p>${matchupMarkup(army.troops,theirs)}`)}`;
 }
 function renderRoute(preview) {
   const appointed=appointmentForArmy(currentArmy()?.id);
@@ -465,7 +510,7 @@ function renderRoute(preview) {
     const near=currentArmy()&&E.distance(poi,currentArmy())<=1;
     actions.push(button(poi.type==='ruin'?'Plan expedition':'Visit '+poi.name,poi.type==='ruin'?'planExpedition':'visit',poi.id,{disabled:busy||Boolean(appointed)||!near||currentArmy()?.ap<2||Boolean(s.expedition),primary:!preview&&city?.owner!=='you',reason:appointed?'Appointed commanders choose their own immediate actions.':near?'This needs 2 action points. They return next year.':'Move an army beside this landmark.'}));
   }
-  const quest=!appointed&&adventureSheet(s,selectedTile,currentArmy(),Boolean(preview));
+  const quest=!appointed&&!preview?.deathRisk&&adventureSheet(s,selectedTile,currentArmy(),Boolean(preview));
   if(quest){
     // A quest tile keeps the route's price and says what the place itself offers.
     $('route-info').innerHTML=quest.html+(preview&&!quest.allowed?`<small>${preview.cost} / ${currentArmy()?.ap||0} AP to ${preview.kind==='march'?'come closer':'march there'}</small>`:'');
@@ -474,6 +519,8 @@ function renderRoute(preview) {
     $('confirm-route').hidden=busy||!preview||quest.allowed===true;
   }
   $('context-actions').innerHTML=actions.join('');
+  if($('battle-fate'))$('confirm-route').setAttribute('aria-describedby','battle-risk battle-fate');
+  else $('confirm-route').removeAttribute('aria-describedby');
 }
 
 function renderEventBanner() {
@@ -679,16 +726,43 @@ function incompleteAccountsMarkup(){
   const empty=absences.map(a=>`<p>${a.group==='armies'?'A household banner':'A previously seen force'} was no longer at ${a.x+1}, ${a.y+1}. This observation did not establish its next location.<br><small>Observed Year ${a.year} · eyewitness</small></p>`).join('');
   return `<section id="incomplete-accounts"><h3>Incomplete accounts</h3><p>These dated observations do not establish every detail. An empty position does not confirm a force was destroyed.</p>${contacts}${empty}</section>`;
 }
+function treasuryDialog(){
+  const f=E.treasuryForecast(s);
+  const stat=(title,value)=>`<div><dt>${esc(title)}</dt><dd>${esc(value)}</dd></div>`;
+  const section=(title,items,cost=false)=>{
+    const amount=items.reduce((n,item)=>n+item.amount,0);
+    return `<h3>${esc(title)}<span>${signedGold(cost?-amount:amount)}</span></h3>
+      <dl>${items.map(item=>`<div><dt>${esc(item.label)}${item.detail?`<small>${esc(item.detail)}</small>`:''}</dt><dd>${signedGold(cost?-item.amount:item.amount)}</dd></div>`).join('')}</dl>`;
+  };
+  const note=text=>`<p>${esc(text)}</p>`;
+  const warnings=f.costs.filter(c=>c.shortfall).map(c=>`<p class="treasury-warning">${esc(c.label)} needs ${c.due} gold in Year ${f.year}. Only ${c.amount} available when due. Short by ${c.shortfall}. ${esc(c.reason)}</p>`).join('');
+  showDialog('treasury',`Year ${f.year} forecast`,`<section class="treasury">
+    <dl class="treasury-summary">${stat('Gold today',f.opening)}${stat('Net change',signedGold(f.net))}${stat('Projected',f.projected)}</dl>
+    ${f.timing?`<p class="treasury-warning">${esc(f.timing)}</p>`:''}${warnings}${section('Known receipts',f.receipts)}${f.tollNote?note(f.tollNote):''}
+    ${section('Costs',f.costs,true)}${!f.costs.length?note(f.interrupted?'Annual accounts pause at succession.':'No annual costs due.'):''}
+    ${f.expiring.length?`<h3>Expiring agreements</h3>${f.expiring.map(note).join('')}`:''}
+    ${f.uncertain.length?`<h3>What could change</h3>${f.uncertain.map(note).join('')}`:''}
+  </section>`,`TREASURY · ${f.outlook}`);
+}
+
 function reportsDialog() {
   const reports=E.reportsView(s);
   showDialog('reports','Messages received',`<p>Only messages that have reached the ruler appear here. A report’s observation can predate its arrival.</p>${inheritedMemoriesMarkup()}${incompleteAccountsMarkup()}<div class="report-list">${[...reports].reverse().map(r=>`<article class="appointment-card" data-received-report="${esc(r.id)}"><strong>${esc(r.source?.name||E.person(s,r.source)?.name||r.source)}</strong><p>${esc(r.text)}</p><small>Event year ${r.eventYear} · dispatched year ${r.dispatchYear} · arrived year ${r.arrivalYear}</small></article>`).join('')||'<p class="fine">No remote reports have arrived yet.</p>'}</div>`,'THE RULER’S KNOWLEDGE');
 }
-function successionDialog() {
+function successionDialog(review=null) {
   const data=E.successionView(s);
-  const options=E.children(s).filter(p=>living(p)&&!p.exiled&&p.role!=='Rebel'&&p.age>=16);
+  const options=s.people.filter(p=>p.id!==s.heir&&p.id!==s.ruler&&living(p)&&!p.exiled&&p.role!=='Rebel'&&
+    (p.parent===s.ruler?p.age>=16:E.ruthless(s)&&p.age>=18));
   const relatives=data.relatives||[];
-  const choices=!data.heirId?`<div class="succession-heir-choices">${options.map(p=>familyButton(`Name ${p.name} as heir`,'chooseHeir',p.id)).join('')||'<p>Raise a child to age 16 before naming an heir.</p>'}</div>`:'';
-  showDialog('succession','The succession council',`<p>Make a place for the children who will not carry the banner. Grants take effect now; their support is tied to the named heir. A relative can accept one settlement from this ruler.</p><div class="succession-heir"><strong>${data.heirId?`Proposed heir: ${esc(data.heirName)}`:'No heir has been named.'}</strong><p>${data.heirId?'Reactions below show what may happen if the banner passes now. Changed relationships or broken responsibilities can change that response.':'Choose an heir to open negotiations with their siblings.'}</p>${choices}</div><div class="succession-relatives">${relatives.map(relative=>`<article class="settlement-card" data-settlement-person="${esc(relative.personId)}"><div class="card-heading"><h3>${esc(relative.name)}</h3><span class="chip">${esc(titleCase(relative.reaction))}</span></div><p class="fine">Current resentment ${relative.resentment} / 100 · after succession ${relative.projectedResentment} / 100</p>${relative.agreement?`<p class="settlement-agreed">Agreement recorded: ${esc(relative.agreement.label||titleCase(relative.agreement.kind))}</p>`:''}<div class="settlement-options">${relative.options.map(option=>`<div class="settlement-option"><div><strong>${esc(option.label)}${option.targetId ? ` · ${esc(option.kind==='office'?s.cities.find(c=>c.id===option.targetId)?.name:s.heirlooms.find(h=>h.id===option.targetId)?.name)}` : ''}</strong><small>${esc(costText(option.cost))}${option.reduction?` · resentment reduced by ${option.reduction}`:''}</small>${option.reason?`<p>${esc(option.reason)}</p>`:''}</div>${button('Grant','offerSettlement',relative.personId,{arg:JSON.stringify({kind:option.kind,targetId:option.targetId||null}),disabled:busy||!option.allowed,reason:option.reason})}</div>`).join('')}</div>${button('Inspect relative','personDialog',relative.personId,{className:'quiet'})}</article>`).join('')||'<p class="fine">No siblings are currently eligible to negotiate. The family can still pass the banner normally.</p>'}</div><div class="dialog-actions">${familyButton('Pass on the banner','succeed')}${button('Return to the family','closeDialog')}</div>`,'THE FAMILY SETTLEMENT');
+  const choices=options.length?`<p>Naming an heir costs one court decision. Passed-over siblings gain resentment. Only available adults can inherit.</p><div class="succession-heir-choices">${options.map(p=>familyButton(`Name ${p.name} as heir · age ${p.age}`,'chooseHeir',p.id)).join('')}</div>`:'';
+  const outlook=review?.from==='year'?yearDanger():inheritanceText(E.successionForecast(s));
+  const back=review?.from==='profile'?'Return to profile':review?.from==='expedition'?'Return to expedition':'Return to forecast';
+  const summary=`<div class="succession-heir"><strong>${data.heirId?`Proposed heir: ${esc(data.heirName)}`:'No heir has been named.'}</strong><p>${esc(outlook)}</p>${choices}${review?button(back,'closeDialog','',{className:'return-from-council'}):''}</div>`;
+  showDialog('succession','The succession council',`${summary}<p>Grants take effect now. A relative can accept one settlement from this ruler. Support is tied to the named heir. A broken promise or a new heir can change these reactions.</p><div class="succession-relatives">${relatives.map(relative=>`<article class="settlement-card" data-settlement-person="${esc(relative.personId)}"><div class="card-heading"><h3>${esc(relative.name)}</h3><span class="chip">${esc(titleCase(relative.reaction))}</span></div><p class="fine">Current resentment ${relative.resentment} / 100 · after succession ${relative.projectedResentment} / 100</p>${relative.agreement?`<p class="settlement-agreed">Agreement recorded: ${esc(relative.agreement.label||titleCase(relative.agreement.kind))}</p>`:''}<div class="settlement-options">${relative.options.map(option=>`<div class="settlement-option"><div><strong>${esc(option.label)}${option.targetId ? ` · ${esc(option.kind==='office'?s.cities.find(c=>c.id===option.targetId)?.name:s.heirlooms.find(h=>h.id===option.targetId)?.name)}` : ''}</strong><small>${esc(costText(option.cost))}${option.reduction?` · resentment reduced by ${option.reduction}`:''}</small>${option.reason?`<p>${esc(option.reason)}</p>`:''}</div>${button('Grant','offerSettlement',relative.personId,{arg:JSON.stringify({kind:option.kind,targetId:option.targetId||null}),disabled:busy||!option.allowed,reason:option.reason})}</div>`).join('')}</div>${button('Inspect relative','personDialog',relative.personId,{className:'quiet'})}</article>`).join('')||'<p class="fine">No siblings are currently eligible to negotiate. The family can still pass the banner normally.</p>'}</div><div class="dialog-actions">${familyButton('Pass on the banner','succeed')}${review?'':button('Return to the family','closeDialog')}</div>`,'THE FAMILY SETTLEMENT',review);
+  if(review){
+    $('game-dialog').scrollTop=0;
+    $('dialog-content').querySelector('.return-from-council').focus();
+  }
 }
 function noticesMarkup(records,context='journal') {
   if(!records.length)return context==='year'?'':'<p class="fine">News will gather here as your household and realm change.</p>';
@@ -764,11 +838,11 @@ function personCard(p) {
   const heir=s.heir===p.id,mood=p.resentment>=70?'Gathering supporters':p.resentment>=40?'Feels overlooked':'',goal=E.personalGoalsView(s,p.id)?.goal,newsYear=s.knowledge?.observed?.[`people:${p.id}`]?.year;
   const canInherit=(p.parent===s.ruler||(E.ruthless(s)&&p.id!==s.ruler))&&living(p)&&p.role!=='Rebel'&&!heir;
   const chips=living(p)?`${illnessMarkup(p,{compact:true})}${politicalThreatMarkup(p,{compact:true})}${p.role==='Rebel'?'<span class="chip danger">In rebellion</span>':mood?`<span class="chip ${p.resentment>=70?'danger':'warning'}">${mood}</span>`:''}${p.injury?`<span class="chip danger">Injured · ${p.injury}y</span>`:''}${p.stress>=40?`<span class="chip warning">Stress ${p.stress}</span>`:''}${p.promise&&!p.promise.fulfilled?'<span class="chip">Promise outstanding</span>':''}${goal?.status==='ready'?'<span class="chip">Goal ready to claim</span>':''}`:'';
-  return `<article class="person-card person-row ${heir?'heir':''}">${portrait(p)}<div class="person-text"><h3>${esc(p.name)}${heir?' <span class="heir-tag">HEIR</span>':''}</h3><small>Age ${p.age} · ${esc(p.role)} · ${esc(p.trait)}</small>${chips?`<div class="chips">${chips}</div>`:''}${newsYear&&newsYear<s.year?`<p class="fine knowledge-date">Last news Year ${newsYear}</p>`:''}</div><div class="person-buttons">${button('Open','personDialog',p.id)}${canInherit&&familyInfo('chooseHeir',p.id).allowed?familyButton('Name heir','chooseHeir',p.id):''}</div></article>`;
+  return `<article class="person-card person-row ${heir?'heir':''}">${portrait(p)}<div class="person-text"><h3>${esc(p.name)}${heir?' <span class="heir-tag">HEIR</span>':''}</h3><small>Age ${p.age} · ${esc(profileRole(p))} · ${esc(p.trait)}</small>${chips?`<div class="chips">${chips}</div>`:''}${newsYear&&newsYear<s.year?`<p class="fine knowledge-date">Last news Year ${newsYear}</p>`:''}</div><div class="person-buttons">${button('Open','personDialog',p.id)}${canInherit&&familyInfo('chooseHeir',p.id).allowed?familyButton('Name heir','chooseHeir',p.id):''}</div></article>`;
 }
 
 function renderHousehold() {
-  const ruler=E.ruler(s),readiness=E.successionReadiness(s),heir=E.person(s,s.heir),sealed=currentCardInfo().sealed;
+  const ruler=E.ruler(s),readiness=E.successionForecast(s),heir=E.person(s,s.heir),sealed=currentCardInfo().sealed;
   const family=[...E.children(s),...s.people.filter(p=>living(p)&&p.id!==s.ruler&&p.parent!==s.ruler&&(E.ruthless(s)||p.role!=='Spouse'))];
   const here=family.filter(living).sort((a,b)=>Number(b.id===s.heir)-Number(a.id===s.heir)),gone=family.filter(p=>!living(p));
   $('panel-household').innerHTML=`<div class="ruler-card"><div class="child-top">${portrait(ruler)}<div><strong>${esc(ruler.name)}, ${ruler.age}</strong><small>${esc(ruler.trait)} ruler · Generation ${s.generation}</small></div>${button('Open','personDialog',ruler.id)}</div>${illnessMarkup(ruler)}${politicalThreatMarkup(ruler)}${E.ruthless(s)?`<p id="succession-readiness" class="${readiness.ready?'fine':'warning'}"><strong>${readiness.ready?'Succession prepared':'The dynasty is at risk'}</strong> · ${esc(readiness.reason)}${!readiness.ready?' If the ruler dies now, the campaign ends.':''}</p>`:`<p>Heir: <strong>${heir?`${esc(heir.name)}, ${heir.age}`:'Not yet chosen'}</strong></p>`}<div class="card-actions">${familyButton('Welcome a child','birth')}${familyButton('Pass on the banner','succeed')}${button('Succession council','successionDialog','',{disabled:busy||isEnded()})}</div></div>${householdPoliticsMarkup()}<div class="section-label">FAMILY <span>${s.court} court decisions left</span></div>${here.map(personCard).join('')||'<p class="empty">Welcome a child or arrange a marriage to begin the next generation.</p>'}${fold('remembered','Remembered',String(gone.length),gone.map(personCard).join(''))}${appointmentsMarkup()}${householdInitiativesMarkup()}${fold('legacy','Legacy cards',sealed?'Chosen':'Choose this ruler’s',legacySummary())}<div class="family-actions">${button('Family tree & heirlooms','treeDialog')}${button('Raise another army','recruitDialog','',{disabled:busy||isEnded()})}</div>`;
@@ -824,7 +898,7 @@ function renderRealm() {
 }
 
 function renderDiplomacy(){
-  $('panel-diplomacy').innerHTML=`<div class="side-heading"><div class="eyebrow">NEIGHBOURING HOUSES</div><h2>Banners beyond your borders.</h2></div><div class="section-label">RIVAL DYNASTIES</div>${s.rivals.map(r => `<article class="rival-card"><div class="card-heading"><h3>${esc(r.name)}</h3><span class="chip ${r.relation < 0 ? 'danger' : ''}">${r.relation >= 0 ? 'Friendly' : 'Wary'} · ${r.relation}</span></div><p><strong>${esc(r.ruler.name)}, ${r.ruler.age}</strong> · ${esc(r.ruler.trait)}</p><p class="fine">Heir: ${esc(r.heir.name)}, ${r.heir.age}<br>${esc(r.goal)}${r.truceUntil >= s.year ? `<br>Peace holds through year ${r.truceUntil}.` : '<br>No truce is in force.'}</p>${button('Open diplomacy', 'diplomacyDialog', r.id)}</article>`).join('')}`;
+  $('panel-diplomacy').innerHTML=`<div class="side-heading"><div class="eyebrow">NEIGHBOURING HOUSES</div><h2>Banners beyond your borders.</h2></div>${findMatchButton()}<div class="section-label">RIVAL DYNASTIES</div>${s.rivals.map(r => `<article class="rival-card"><div class="card-heading"><h3>${esc(r.name)}</h3><span class="chip ${r.relation < 0 ? 'danger' : ''}">${r.relation >= 0 ? 'Friendly' : 'Wary'} · ${r.relation}</span></div><p><strong>${esc(r.ruler.name)}, ${r.ruler.age}</strong> · ${esc(r.ruler.trait)}</p><p class="fine">Heir: ${esc(r.heir.name)}, ${r.heir.age}<br>${esc(r.goal)}${r.allianceUntil>=s.year?`<br>Alliance active. ${esc(E.allianceBenefits(s,r.allianceUntil,r.truceUntil))}`:r.truceUntil >= s.year ? `<br>Peace holds through year ${r.truceUntil}.` : '<br>No truce is in force.'}</p>${button('Open diplomacy', 'diplomacyDialog', r.id)}</article>`).join('')}`;
 }
 function renderJournalQuests(){
   $('journal-quests').innerHTML=`${adventureJournal(s,button)}<div class="section-label">OPPORTUNITIES</div>${s.quests.map(q => `<article class="quest-card"><strong>${q.done ? '✓ ' : ''}${esc(q.title)}</strong><p>${esc(q.description)}</p><small>${q.done ? 'Completed' : `Reward: ${esc(typeof q.reward === 'object' ? Object.entries(q.reward).map(([k,v])=>v+' '+k).join(', ') : q.reward+' gold')}`}</small></article>`).join('')}`;
@@ -843,6 +917,7 @@ function showDialog(mode, title, content, eyebrow = '', id = null) {
   shell?.closeAll();
   dialogMode = { mode, id };
   $('game-dialog').classList.toggle('legacy-modal',mode==='cards');
+  $('game-dialog').classList.toggle('match-dialog',mode==='marriage');
   $('dialog-feedback').hidden=true;
   $('dialog-title').textContent = title;
   $('dialog-eyebrow').textContent = eyebrow;
@@ -851,11 +926,27 @@ function showDialog(mode, title, content, eyebrow = '', id = null) {
 }
 function restoreDialogOrigin(){
   if($('game-dialog').open)return;
+  const review=dialogMode?.mode==='succession'&&dialogMode.id;
   const target=dialogReturnTarget;dialogReturnTarget=null;dialogMode=null;
+  if(review){
+    if(review.from==='profile'||review.from==='expedition'){
+      if(review.from==='profile')personDialog(review.personId, review.draft);
+      else expeditionDialog();
+      dialogReturnTarget=target;
+    }else withKnowledge(renderKnown);
+    // The order is still only a selection. Focus its new forecast, never issue it.
+    const trigger=document.querySelector(`[data-action="reviewSuccession"][data-id="${review.from}"]`);
+    (trigger||$(review.from==='year'?'end-year':'confirm-route')).focus();
+    return;
+  }
   if(firstVisit||target==='main')shell?.openMainMenu();
   else if(target)shell?.openPanel(target);
 }
-function closeDialog({restore=true}={}) {if(!restore)dialogReturnTarget=null;$('game-dialog').close();dialogMode=null;if(restore)restoreDialogOrigin();}
+function closeDialog({restore=true}={}) {
+  if(!restore){dialogReturnTarget=null;dialogMode=null;}
+  $('game-dialog').close();
+  if(restore)restoreDialogOrigin();
+}
 function refreshDialog() {
   if (!dialogMode || !$('game-dialog').open) return;
   const { mode, id } = dialogMode;
@@ -868,15 +959,47 @@ function refreshDialog() {
   else if (mode === 'expedition') expeditionDialog();
   else if (mode === 'event') { if (s.event) eventDialog(); else closeDialog(); }
   else if (mode === 'report') yearDialog();
-  else if (mode === 'succession') successionDialog();
+  else if (mode === 'succession') successionDialog(id);
   else if (mode === 'appointment') appointmentDialog(id);
   else if (mode === 'governor') governorDialog(id);
   else if (mode === 'exploration') explorationDialog(id);
   else if (mode === 'militaryCampaign') militaryCampaignDialog(id);
   else if (mode === 'reports') reportsDialog();
+  else if (mode === 'treasury') treasuryDialog();
 }
 
-function personDialog(id) {
+function profileRole(p) {
+  return E.isCore(s) && p.role === 'Child' && p.age >= 18 ? 'At court' : p.role;
+}
+
+function familyLine(p) {
+  const house = s.rivals.find(r => r.id === p.originHouse);
+  const family = house ? `From ${house.name}` : p.parent ? `Child of ${named(p.parent)}` : 'Founder';
+  if (!p.spouse) return esc(family);
+  const spouse = E.person(s, p.spouse);
+  const label = !living(p) ? 'Was married to' : spouse?.role === 'Deceased' ? 'Late spouse' : 'Married to';
+  return esc(`${family} · ${label} ${named(p.spouse)}`);
+}
+
+function profileShortcuts(p, work) {
+  const open = openFolds.has(`work-${p.id}`);
+  const married = p.spouse && E.person(s, p.spouse)?.role !== 'Deceased';
+  const marriage = p.age < 18 ? '' : married ? button('View spouse', 'personDialog', p.spouse) : findMatchButton(p.id);
+  return `<div class="profile-shortcuts">
+    ${marriage}
+    ${button('Succession', 'reviewSuccession', 'profile')}
+    <button data-action="profileWork" aria-controls="profile-work" aria-expanded="${open}">${p.age >= 18 ? 'Work' : 'Education'}</button>
+  </div>
+  <div id="profile-work" ${open ? '' : 'hidden'}>${work}</div>`;
+}
+
+// Keep an unsubmitted appointment or lesson when a player checks a match
+// or consults the council. The normal control update revalidates each choice.
+function profileDraft() {
+  return Object.fromEntries([...document.querySelectorAll('#profile-work select')].map(field => [field.id, field.value]));
+}
+
+function personDialog(id, draft) {
   const p = E.person(s, id);
   if (!p) return;
   const heir = s.heir === id;
@@ -884,16 +1007,40 @@ function personDialog(id) {
   const responsibilityButton=responsibility?button(responsibility.kind==='govern'?'Manage town governance':responsibility.kind==='explore'?'Manage area exploration':responsibility.kind==='campaign'?'Manage military campaign':'Manage town defence','appointmentDialog',id,{disabled:busy||isEnded()}):governorCandidate(p)?button('Appoint town governor','governorDialog',id,{disabled:busy||isEnded()}):hasArmy&&p.id!==s.ruler?`${button('Appoint town defender','appointmentDialog',id,{disabled:busy||isEnded()})}${button('Appoint area explorer','explorationDialog',id,{disabled:busy||isEnded()})}${button('Appoint campaign commander','militaryCampaignDialog',id,{disabled:busy||isEnded()})}`:'';
   const traits = Array.isArray(p.quirks) ? p.quirks.map(q => typeof q === 'string' ? q : q.name).join(', ') : '';
   const stats = Object.entries(p.attrs).map(([key, n]) => `<div class="stat"><strong>${n}</strong><small>${esc(titleCase(key))}</small></div>`).join('');
-  const roleOptions = ['Governor','Commander','Diplomat','Mentor','Child'].map(role => `<option value="${role}">${role==='Child'?'Return to court':role}</option>`).join('');
-  const townOptions = s.cities.filter(c => c.owner === 'you').map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+  const roleOptions = ['Governor','Commander','Diplomat','Mentor','Child'].map(role => {
+    const selected = E.isCore(s) && p.role === role && role !== 'Child';
+    return `<option value="${role}" ${selected ? 'selected' : ''}>${role === 'Child' ? 'Return to court' : role}</option>`;
+  }).join('');
+  const townOptions = s.cities.filter(c => c.owner === 'you').map(c =>
+    `<option value="${esc(c.id)}" ${E.isCore(s) && c.governorId === id ? 'selected' : ''}>${esc(c.name)}</option>`
+  ).join('');
   const bonds = Object.entries(p.bonds || {}).map(([other, value]) => `<span class="chip">${esc(named(other))}: ${esc(typeof value === 'object' ? value.label || value.value || JSON.stringify(value) : value)}</span>`).join('');
-  let actions = '';
+  let actions = '', shortcuts = '', goals = personalGoalMarkup(p);
   if (living(p) && p.role !== 'Rebel' && !p.exiled) {
-    actions = `<div class="action-grid">${(p.parent === s.ruler || (E.ruthless(s) && p.id !== s.ruler)) ? detailAction(heir ? 'Designated heir' : 'Designate heir', 'chooseHeir', id, '', 'Name an available adult household member, or a child from age 16. Only adults can inherit; former rulers cannot return.') : ''}${detailAction('Recognise at court', 'honor', id, '', 'Give responsibility and recognition to soothe resentment.')}${detailAction('Promise an estate', 'promise', id, 'estate', 'A promise buys goodwill, but must be kept.')}${detailAction('Promise a command', 'promise', id, 'command', 'Commit to giving this relative a military future.')}${detailAction('Promise an education', 'promise', id, 'education', 'Promise to improve their chosen field of study.')}</div><h3>Guide their future</h3><div class="form-grid"><label>Education<select id="education-choice">${['leadership','martial','stewardship','diplomacy'].map(attr => `<option value="${attr}" ${p.education === attr ? 'selected' : ''}>${titleCase(attr)}</option>`).join('')}</select></label>${button('Set education · 1 court', 'educationSelected', id, { disabled: busy || isEnded() || s.court < 1 })}</div><div class="form-grid"><label>Appointment<select id="role-choice">${roleOptions}</select></label><label>Settlement (governor)<select id="role-city">${townOptions || '<option value="">No friendly town</option>'}</select></label>${button('Appoint · 1 court', 'roleSelected', id, { disabled: busy || isEnded() || p.age < 18 || s.court < 1 })}</div><p class="fine">Commanders can lead new armies. ${E.systemOn(s,'appointments')?'Governors receive a town objective, spending authority and travel orders.':'A governor adds their stewardship to the town’s gold every year.'} Diplomats strengthen relations, and mentors develop the next generation.</p>${p.resentment>=70?`<h3>Resolve their claim</h3><div class="action-grid">${detailAction('Offer reconciliation','resolveClaim',id,'pardon')}${detailAction('Grant an estate','resolveClaim',id,'grant')}${detailAction('Send into exile','resolveClaim',id,'exile')}</div>`:''}<h3>Rest & relationships</h3><div class="action-grid">${detailAction('Rest at court', 'recover', id, 'rest')}${E.activeIllness(p)?detailAction('Arrange illness care', 'recover', id, 'care'):''}${detailAction('Attend a festival', 'recover', id, 'festival')}${detailAction('Train together', 'recover', id, 'training')}${detailAction('Arrange a marriage', 'marry', id, s.rivals[0]?.id || 'cedar', p.spouse ? `Married to ${named(p.spouse)}.` : 'An adult marriage strengthens ties with a neighbouring house.')}${p.role==='Mentor'?detailAction('Build a memorial','memorial',id):''}</div>`;
+    const court = `<div class="action-grid">${(p.parent === s.ruler || (E.ruthless(s) && p.id !== s.ruler)) ? detailAction(heir ? 'Designated heir' : 'Designate heir', 'chooseHeir', id, '', 'Name an available adult household member, or a child from age 16. Only adults can inherit; former rulers cannot return.') : ''}${detailAction('Recognise at court', 'honor', id, '', 'Give responsibility and recognition to soothe resentment.')}${detailAction('Promise an estate', 'promise', id, 'estate', 'A promise buys goodwill, but must be kept.')}${detailAction('Promise a command', 'promise', id, 'command', 'Commit to giving this relative a military future.')}${detailAction('Promise an education', 'promise', id, 'education', 'Promise to improve their chosen field of study.')}</div>`;
+    const education = `<div class="form-grid"><label>Education<select id="education-choice">${['leadership','martial','stewardship','diplomacy'].map(attr => `<option value="${attr}" ${p.education === attr ? 'selected' : ''}>${titleCase(attr)}</option>`).join('')}</select></label>${button('Set education · 1 court', 'educationSelected', id, { disabled: busy || isEnded() || s.court < 1 })}</div>`;
+    const roles = `<div class="form-grid"><label>Appointment<select id="role-choice">${roleOptions}</select></label><label>Settlement (governor)<select id="role-city">${townOptions || '<option value="">No friendly town</option>'}</select></label>${button('Appoint · 1 court', 'roleSelected', id, { disabled: busy || isEnded() || p.age < 18 || s.court < 1 })}</div><p class="fine">Commanders can lead new armies. ${E.systemOn(s,'appointments')?'Governors receive a town objective, spending authority and travel orders.':'A governor adds their stewardship to the town’s gold every year.'} Diplomats strengthen relations, and mentors develop the next generation.</p>`;
+    const claims = `${p.resentment>=70?`<h3>Resolve their claim</h3><div class="action-grid">${detailAction('Offer reconciliation','resolveClaim',id,'pardon')}${detailAction('Grant an estate','resolveClaim',id,'grant')}${detailAction('Send into exile','resolveClaim',id,'exile')}</div>`:''}`;
+    const recovery = `<div class="action-grid">${detailAction('Rest at court', 'recover', id, 'rest')}${E.activeIllness(p)?detailAction('Arrange illness care', 'recover', id, 'care'):''}${detailAction('Attend a festival', 'recover', id, 'festival')}${detailAction('Train together', 'recover', id, 'training')}${E.isCore(s) ? '' : detailAction('Arrange a marriage', 'marry', id, s.rivals[0]?.id || 'cedar', p.spouse ? `Married to ${named(p.spouse)}.` : 'An adult marriage strengthens ties with a neighbouring house.')}${p.role==='Mentor'?detailAction('Build a memorial','memorial',id):''}</div>`;
+    if (E.isCore(s)) {
+      const work = id === s.ruler ? '<p>The ruler leads the household and cannot hold another office.</p>'
+        : p.age >= 18 ? roles : education;
+      shortcuts = profileShortcuts(p, work + goals);
+      goals = '';
+      actions = claims + fold(`court-${id}`, 'Court & promises', 'Recognition and commitments', court)
+        + fold(`rest-${id}`, 'Rest & relationships', 'Recovery, festivals and training', recovery);
+    } else {
+      actions = court + '<h3>Guide their future</h3>' + education + roles + claims + '<h3>Rest & relationships</h3>' + recovery;
+    }
   } else if (p.role === 'Rebel' && !p.exiled) {
     actions = `<h3>Settle the claim</h3><p>Their banner is raised. Negotiate a place in the realm or remove their claim.</p><div class="action-grid">${detailAction('Offer a pardon', 'resolveClaim', id, 'pardon')}${detailAction('Grant an estate', 'resolveClaim', id, 'grant')}${detailAction('Exile the claimant', 'resolveClaim', id, 'exile')}</div>`;
   } else actions = p.exiled ? '<p class="warning">This relative lives in exile. Their part in your court is over.</p>' : detailAction('Build a memorial', 'memorial', id);
-  showDialog('person', `${p.name}, ${p.age}`, `${knowledgeMarkup('people',p.id)}${responsibilityButton}<div class="person-hero">${portrait(p, true)}<div><span class="badge">${esc(p.role)}${heir ? ' · HEIR' : ''}</span><p>${esc(p.trait)} · ${esc(p.ambition || 'A life still unfolding')}</p><small>Parent: ${p.parent ? esc(named(p.parent)) : 'Founder'}${p.spouse ? ` · Spouse: ${esc(named(p.spouse))}` : ''}</small></div></div><div class="stat-grid">${stats}</div><div class="stat-grid"><div class="stat"><strong>${p.resentment}</strong><small>Resentment</small></div><div class="stat"><strong>${p.stress}</strong><small>Stress</small></div><div class="stat"><strong>${p.injury || 'None'}</strong><small>Injury · years</small></div></div>${illnessMarkup(p)}${politicalThreatMarkup(p,{controls:true})}${traits ? `<p><strong>Quirks:</strong> ${esc(traits)}</p>` : ''}${p.promise ? `<p class="warning"><strong>Promise:</strong> ${esc(p.promise.type)} · ${p.promise.fulfilled ? 'fulfilled' : `due year ${p.promise.due}`}</p>` : ''}${p.grievances.length ? `<details open><summary>What they remember</summary><ul>${p.grievances.map(g => `<li>${esc(typeof g === 'string' ? g : g.reason || g.text)}${g.year ? ` · year ${g.year}` : ''}</li>`).join('')}</ul></details>` : ''}${bonds ? `<div class="chips">${bonds}</div>` : ''}${p.deeds.length ? `<details><summary>Deeds & honours</summary><ul>${p.deeds.map(d => `<li>${esc(typeof d === 'string' ? d : d.text || d.name)}</li>`).join('')}</ul></details>` : ''}${E.ruthless(s) && living(p) ? `<p class="${E.woundDeathRisk(s,p) ? 'warning' : 'fine'}" data-wound-risk="${p.id}">Wound death risk at the next year transition: <strong>${E.woundDeathRisk(s,p)}%</strong>. Rest to reduce wound danger; illness care addresses the separate illness episode. Battle defeat is fatal; critical battle wounds carry a 45% immediate death risk.</p>` : ''}${p.deathCause ? `<p class="warning">Died in Year ${p.diedYear} · ${esc(p.deathCause)}. Their death is permanent.</p>` : ''}${initiativeMarkup(p)}${personalGoalMarkup(p)}${claimantMarkup(p.id)}${actions}`, 'A LIFE IN YOUR HOUSEHOLD', id);
+  showDialog('person', `${p.name}, ${p.age}`, `${knowledgeMarkup('people',p.id)}${responsibilityButton}<div class="person-hero">${portrait(p, true)}<div><span class="badge">${esc(profileRole(p))}${heir ? ' · HEIR' : ''}</span><p>${esc(p.trait)} · ${esc(p.ambition || 'A life still unfolding')}</p><small>${familyLine(p)}</small></div></div>${shortcuts}<div class="stat-grid">${stats}</div><div class="stat-grid profile-condition"><div class="stat"><strong>${p.resentment}</strong><small>Resentment</small></div><div class="stat"><strong>${p.stress}</strong><small>Stress</small></div><div class="stat"><strong>${p.injury || 'None'}</strong><small>Injury · years</small></div></div>${illnessMarkup(p)}${politicalThreatMarkup(p,{controls:true})}${traits ? `<p><strong>Quirks:</strong> ${esc(traits)}</p>` : ''}${p.promise ? `<p class="warning"><strong>Promise:</strong> ${esc(p.promise.type)} · ${p.promise.fulfilled ? 'fulfilled' : `due year ${p.promise.due}`}</p>` : ''}${p.grievances.length ? `<details ${E.isCore(s) ? '' : 'open'}><summary>What they remember</summary><ul>${p.grievances.map(g => `<li>${esc(typeof g === 'string' ? g : g.reason || g.text)}${g.year ? ` · year ${g.year}` : ''}</li>`).join('')}</ul></details>` : ''}${bonds ? `<div class="chips">${bonds}</div>` : ''}${p.deeds.length ? `<details><summary>Deeds & honours</summary><ul>${p.deeds.map(d => `<li>${esc(typeof d === 'string' ? d : d.text || d.name)}</li>`).join('')}</ul></details>` : ''}${E.ruthless(s) && living(p) ? `<p class="${E.woundDeathRisk(s,p) ? 'warning' : 'fine'}" data-wound-risk="${p.id}">Wound death risk at the next year transition: <strong>${E.woundDeathRisk(s,p)}%</strong>. Rest to reduce wound danger; illness care addresses the separate illness episode. Battle defeat is fatal; critical battle wounds carry a 45% immediate death risk.</p>` : ''}${p.deathCause ? `<p class="warning">Died in Year ${p.diedYear} · ${esc(p.deathCause)}. Their death is permanent.</p>` : ''}${initiativeMarkup(p)}${goals}${claimantMarkup(p.id)}${actions}`, 'A LIFE IN YOUR HOUSEHOLD', id);
+  if (draft) {
+    for (const field of document.querySelectorAll('#profile-work select')) {
+      if (Object.hasOwn(draft, field.id)) field.value = draft[field.id];
+    }
+  }
   updatePersonControls(id);
 }
 
@@ -903,7 +1050,9 @@ function updatePersonControls(id) {
     const role=document.querySelector('[data-action="roleSelected"]');
     if(edu){const info=familyInfo('educate',id,$('education-choice').value);edu.disabled=busy||!info.allowed;edu.title=info.reason;}
     if(role){
-      const governor=$('role-choice').value==='Governor',appointed=appointmentForPerson(id),p=E.person(s,id),city=s.cities.find(c=>c.id===$('role-city').value&&c.owner==='you');
+      const townRole = $('role-choice').value === 'Governor';
+      if (E.isCore(s)) $('role-city').closest('label').hidden = !townRole;
+      const governor=townRole && E.systemOn(s,'appointments'),appointed=appointmentForPerson(id),p=E.person(s,id),city=s.cities.find(c=>c.id===$('role-city').value&&c.owner==='you');
       const info=governor?{allowed:governorCandidate(p)&&Boolean(city)&&s.court>=1&&!isEnded(),reason:appointed?'Recall this relative before changing their role.':!governorCandidate(p)?'Choose an available adult relative without an army.':!city?'Choose a friendly town.':s.court<1?'A governor direction needs one court decision.':'Choose the governor’s priorities, risk and spending authority before sending.'}:familyInfo('assignRole',id,{role:$('role-choice').value,cityId:$('role-city').value||null});
       role.disabled=busy||Boolean(appointed)||!info.allowed;role.title=appointed?'Recall this relative before changing their role.':info.reason;role.textContent=governor?'Set governor direction…':'Appoint · 1 court';
       let hint=$('role-requirement');if(!hint){hint=document.createElement('p');hint.id='role-requirement';hint.className='fine';role.after(hint);}hint.textContent=appointed?'Recall this relative before changing their role.':info.reason;
@@ -923,7 +1072,7 @@ function treeDialog() {
     const options = candidates.map(p => `<option value="${esc(p.id)}" ${p.id===selected?'selected':''}>${esc(p.name)}, ${p.age}</option>`).join('');
     return `<article class="town-card"><strong>${esc(item.name)}</strong><p>Carried by ${esc(named(item.holderId))} · ${esc(typeof item.bonus === 'object' ? Object.entries(item.bonus).map(([k,v]) => `${titleCase(k)} +${v}`).join(', ') : item.bonus)}</p><p class="fine">${esc(item.history.map(h => typeof h === 'string' ? h : h.text).join(' · '))}</p><div class="form-grid"><label>Pass to<select id="heirloom-${esc(item.id)}">${options}</select></label>${button('Pass heirloom · 1 court', 'heirloomSelected', item.id, {disabled:busy||!info.allowed,reason:info.reason})}</div><p class="fine" id="heirloom-reason-${esc(item.id)}">${esc(info.reason)}</p></article>`;
   }).join('');
-  showDialog('tree', 'The House of Willow', `<p>Parents, children and the objects that connect their lives.</p><div class="tree-list">${people.map(p => `<div class="tree-node" style="--depth:${depth(p)}">${portrait(p)}<div><strong>${esc(p.name)}</strong><small>${p.age} · ${esc(p.role)}${p.parent ? ` · child of ${esc(named(p.parent))}` : ' · founder'}${p.spouse ? ` · married to ${esc(named(p.spouse))}` : ''}</small></div>${button('Inspect', 'personDialog', p.id)}</div>`).join('')}</div><h3>Family heirlooms · carried items</h3>${heirlooms || '<p class="fine">An expedition may uncover a keepsake worth passing on.</p>'}<h3>Memorials</h3>${s.memorials.map(m => `<p>${esc(typeof m === 'string' ? m : m.name || m.text || `In memory of ${named(m.personId)}`)}</p>`).join('') || '<p class="fine">Fallen family members can be honoured from their character page.</p>'}`, 'GENERATIONS & LEGACY');
+  showDialog('tree', 'The House of Willow', `<p>Parents, children and the objects that connect their lives.</p><div class="tree-list">${people.map(p => `<div class="tree-node" style="--depth:${depth(p)}">${portrait(p)}<div><strong>${esc(p.name)}</strong><small>${p.age} · ${esc(profileRole(p))} · ${familyLine(p)}</small></div>${button('Inspect', 'personDialog', p.id)}</div>`).join('')}</div><h3>Family heirlooms · carried items</h3>${heirlooms || '<p class="fine">An expedition may uncover a keepsake worth passing on.</p>'}<h3>Memorials</h3>${s.memorials.map(m => `<p>${esc(typeof m === 'string' ? m : m.name || m.text || `In memory of ${named(m.personId)}`)}</p>`).join('') || '<p class="fine">Fallen family members can be honoured from their character page.</p>'}`, 'GENERATIONS & LEGACY');
   for(const item of s.heirlooms){
     const select=$(`heirloom-${item.id}`),control=select?.closest('article')?.querySelector('[data-action="heirloomSelected"]');
     if(!select||!control)continue;
@@ -965,17 +1114,118 @@ function cityDialog(id) {
   showDialog('city', c.name, `${knowledgeMarkup('cities',c.id)}<span class="badge">${esc(titleCase(c.owner))} · ${esc(titleCase(c.specialty))}</span><p>Governor: <strong>${c.governorId ? esc(named(c.governorId)) : 'Unappointed'}</strong></p><p>${esc(benefits[c.specialty])}</p>${giftLine(c)}${townProjectMarkup(c)}${c.owner === 'you' ? `<h3>Choose a specialisation</h3>${governed?'<p class="fine">Remove the governor’s responsibility before ordering a different town specialisation.</p>':''}<div class="action-grid">${Object.entries(benefits).map(([type, text]) => `<div class="action-card"><div><strong>${titleCase(type)}</strong><p>${text}</p><small>25 gold · 1 court decision</small></div>${button(c.specialty === type ? 'Current' : 'Choose', 'specialize', c.id, { arg: type, disabled: governed || busy || isEnded() || s.gold < 25 || s.court < 1 || c.specialty === type })}</div>`).join('')}</div><p class="fine">Appoint a governor from a family member’s character page.</p>` : ''}<h3>Settlement history</h3><ul>${c.history.map(h => `<li>${esc(typeof h === 'string' ? h : h.text || h.reason)}</li>`).join('') || '<li>Its next chapter has yet to be written.</li>'}</ul>${button('Show on map', 'focusCity', id)}`, 'A SETTLEMENT IN YOUR REALM', id);
 }
 
+function findMatchButton(id = '') {
+  return E.isCore(s) ? button('Find a match', 'findMatch', id, {
+    primary: true, disabled: busy || isEnded(), className: id ? '' : 'diplomacy-match'
+  }) : '';
+}
+
+function openMatches(id, origin, message = '') {
+  withKnowledge(() => {
+    if (!E.isCore(s) || isEnded()) return;
+    // A profile fixes the person. From Diplomacy, prefer the first adult
+    // with a proposal and let the player change their choice without paying.
+    const adults = origin?.mode === 'person' ? null : s.people
+      .filter(p => living(p) && !p.exiled && p.role !== 'Rebel' && p.age >= 18
+        && (!p.spouse || E.person(s, p.spouse)?.role === 'Deceased'))
+      .map(({id, name, age}) => ({id, name, age}));
+    if (adults && !adults.some(a => a.id === id)) {
+      id = (adults.find(a => E.marriageOffers(s, a.id).offers.length) || adults[0])?.id;
+    }
+    if (origin?.mode === 'person' && !E.person(s, id)) {
+      closeDialog();
+      feedback('That person is no longer in the household. Nothing was spent.');
+      return;
+    }
+    const quotes = id ? E.marriageOffers(s, id)
+      : {offers:[], reason:'No single adult is available in your household. Marriage opens at age 18.'};
+    displayMatches({id, adults, origin, ...quotes});
+    if (message) feedback(message);
+  });
+}
+
+function displayMatches(page) {
+  const {id, offer, adults} = page, name = E.person(s, id)?.name;
+  if (offer) page.treasury = marriageTreasury(s, offer);
+  const title = offer ? `${name} & ${offer.name}` : adults ? 'Find a match' : `Matches for ${name}`;
+  showDialog('marriage', title, marriageSheet(s, page, {esc, portrait, button}),
+    offer ? 'MARRIAGE TERMS' : 'MARRIAGE OFFERS', id);
+  Object.assign(dialogMode, page);
+  const picker = $('match-person');
+  if (picker) picker.onchange = () => {
+    openMatches(picker.value, page.origin);
+    $('match-person')?.focus({preventScroll:true});
+  };
+  $('game-dialog').scrollTop = 0;
+  $('dialog-title').tabIndex = -1;
+  $('dialog-title').focus({preventScroll:true});
+}
+
+function leaveMatches({origin}) {
+  if (origin && withKnowledge(() => origin.mode === 'person'
+    ? E.person(s, origin.id) : s.rivals.some(r => r.id === origin.id))) {
+    reopenDetail(origin);
+    $('game-dialog').scrollTop = 0;
+    const target = $('dialog-content').querySelector('[data-action="findMatch"]') || $('dialog-title');
+    target.focus({preventScroll:true});
+  } else {
+    closeDialog();
+    $('panel-diplomacy').querySelector('[data-action="findMatch"]')?.focus({preventScroll:true});
+  }
+}
+
+function dismissDetail() {
+  if (busy) return;
+  if (dialogMode?.mode === 'marriage') leaveMatches(dialogMode);
+  else closeDialog();
+}
+
+async function confirmMarriage() {
+  const page = dialogMode;
+  if (page?.mode !== 'marriage' || !page.offer?.allowed) return;
+  const {id, offer, origin} = page;
+  if (withKnowledge(() => marriageTreasury(s, offer)) !== page.treasury) {
+    openMatches(id, origin, 'The treasury forecast changed. Review the new offer. Nothing was spent.');
+    return;
+  }
+  let signed = false;
+  await mutate(() => {
+    signed = E.acceptMarriage(s, id, offer);
+    return signed;
+  });
+  if (isEnded() || (s.campaign.won && !s.campaign.continued)) return;
+  if (!signed) {
+    const current = familyInfo('marry', id, offer.houseId);
+    const reason = current.allowed ? 'The terms changed. Review the new offer.' : current.reason;
+    openMatches(id, origin, `${reason} Nothing was spent.`);
+    return;
+  }
+  if (origin) leaveMatches(page);
+  else {
+    // From the Diplomacy panel, show the receipt beside the new spouse.
+    personDialog(id);
+    $('game-dialog').scrollTop = 0;
+    $('dialog-title').focus({preventScroll:true});
+  }
+  feedback(`${offer.personName} married ${offer.name} of ${offer.houseName}. ${offer.name} joined ${offer.home}.`);
+}
+
 function diplomacyDialog(id) {
   const r = s.rivals.find(r => r.id === id); if (!r) return;
   const choices = [
-    ['trade','Open trade','Improve relations and establish recurring income.'],
+    ['trade','Open trade'],
     ['truce','Negotiate a truce','Five years of peace to recover and prepare.'],
-    ['alliance','Form an alliance','Ten years of peace between friendly houses.'],
+    ['alliance','Form an alliance'],
     ['hostage','Send an honoured guest','A free adult relative spends three years abroad to secure goodwill and peace.']
   ];
-  showDialog('diplomacy', r.name, `<p><strong>${esc(r.ruler.name)}, ${r.ruler.age}</strong> · ${esc(r.ruler.trait)}</p><p>Heir: ${esc(r.heir.name)}, ${r.heir.age}. ${esc(r.goal)}</p><span class="badge">Relations ${r.relation}${r.truceUntil >= s.year ? ` · peace through year ${r.truceUntil}` : ' · no truce'}</span><div class="action-grid">${choices.map(([act,label,text]) => {
+  showDialog('diplomacy', r.name, `<p><strong>${esc(r.ruler.name)}, ${r.ruler.age}</strong> · ${esc(r.ruler.trait)}</p><p>Heir: ${esc(r.heir.name)}, ${r.heir.age}. ${esc(r.goal)}</p><span class="badge">Relations ${r.relation}${r.truceUntil >= s.year ? ` · peace through year ${r.truceUntil}` : ' · no truce'}</span>${findMatchButton()}<div class="action-grid">${choices.map(([act,label,text]) => {
     const info=E.campaignActionInfo(s,act,id);
-    return `<div class="action-card"><div><strong>${esc(act==='hostage'?info.label:label)}</strong><p>${esc(info.allowed?text:info.reason)}</p><small>${esc(costText(info.cost))}</small></div>${button(label,'diplomacy',id,{arg:act,disabled:busy||!info.allowed,reason:info.reason})}</div>`;
+    const title=act==='hostage'?info.label:act==='alliance'&&info.active?'Alliance active':label;
+    const detail=info.detail||(info.allowed?text:info.reason);
+    const blocked=info.detail&&!info.allowed&&!info.active?`<p>${esc(info.reason)}</p>`:'';
+    const price=!info.active&&info.cost?`<small>Pay now · ${esc(costText(info.cost))}</small>`:'';
+    const preview=info.draft?`<small class="treasury-offer">${esc(treasuryOfferLine(s,info.draft))}</small>`:'';
+    return `<div class="action-card"><div><strong>${esc(title)}</strong><p>${esc(detail)}</p>${blocked}${price}${preview}</div>${button(label,'diplomacy',id,{arg:act,disabled:busy||!info.allowed,reason:info.reason})}</div>`;
   }).join('')}</div>`, 'RELATIONS BETWEEN HOUSES', id);
 }
 
@@ -993,7 +1243,9 @@ function expeditionDialog() {
   if (ex.dungeon) { closeDialog({restore:false});shell.closeAll();dungeon.open(); return; }
   const a = s.armies.find(a => a.id === ex.armyId);
   const poi = s.pois.find(p => p.id === ex.poiId);
-  showDialog('expedition', poi?.name || 'Into the ruins', `<div class="stat-grid"><div class="stat"><strong>${ex.depth}</strong><small>Depth reached</small></div><div class="stat"><strong>${esc(typeof ex.loot === 'number' ? ex.loot : JSON.stringify(ex.loot))}</strong><small>Loot carried</small></div><div class="stat"><strong>${a?.ap || 0}</strong><small>Actions remaining</small></div></div><p>The farther you go, the more your party risks. Returning secures what you have found.</p>${E.ruthless(s) && ex.depth < 4 ? `<p class="warning" id="expedition-death-risk">Next chamber: ${E.expeditionForecast(s).danger}% trap risk; ${E.expeditionForecast(s).deathRisk}% chance of a party member dying. A death ends the expedition and loses its unbanked treasure.</p>` : ''}${!E.campaignActionInfo(s,'push').allowed?`<p class="fine">${esc(E.campaignActionInfo(s,'push').reason)}</p>`:''}<div class="party-picker">${ex.party.map(id => { const p = E.person(s,id); return p ? `<div class="party-choice">${portrait(p)}<div><strong>${esc(p.name)}</strong><small>Stress ${p.stress}${p.injury ? ` · Injury ${p.injury} years` : ''}</small></div></div>` : ''; }).join('')}</div><p class="status">${esc(s.last)}</p><div class="dialog-actions">${button('Return with discoveries', 'expeditionChoice', '', { arg: 'return', primary: true, disabled: busy })}${button('Push deeper · 1 AP', 'expeditionChoice', '', { arg: 'push', disabled: busy || !E.campaignActionInfo(s,'push').allowed, reason:E.campaignActionInfo(s,'push').reason })}</div>`, 'RISK & REWARD');
+  const risk=E.expeditionForecast(s);
+  const fate=risk.deathRisk>0&&ex.party.includes(s.ruler)?`<p>${esc(commanderFate(s.ruler))}</p>${button('Succession council','reviewSuccession','expedition',{disabled:busy})}`:'';
+  showDialog('expedition', poi?.name || 'Into the ruins', `<div class="stat-grid"><div class="stat"><strong>${ex.depth}</strong><small>Depth reached</small></div><div class="stat"><strong>${esc(typeof ex.loot === 'number' ? ex.loot : JSON.stringify(ex.loot))}</strong><small>Loot carried</small></div><div class="stat"><strong>${a?.ap || 0}</strong><small>Actions remaining</small></div></div><p>The farther you go, the more your party risks. Returning secures what you have found.</p>${E.ruthless(s) && ex.depth < 4 ? `<p class="warning" id="expedition-death-risk">Next chamber: ${risk.danger}% trap risk; ${risk.deathRisk}% chance of a party member dying. A death ends the expedition and loses its unbanked treasure.</p>` : ''}${fate}${!E.campaignActionInfo(s,'push').allowed?`<p class="fine">${esc(E.campaignActionInfo(s,'push').reason)}</p>`:''}<div class="party-picker">${ex.party.map(id => { const p = E.person(s,id); return p ? `<div class="party-choice">${portrait(p)}<div><strong>${esc(p.name)}</strong><small>Stress ${p.stress}${p.injury ? ` · Injury ${p.injury} years` : ''}</small></div></div>` : ''; }).join('')}</div><p class="status">${esc(s.last)}</p><div class="dialog-actions">${button('Return with discoveries', 'expeditionChoice', '', { arg: 'return', primary: true, disabled: busy })}${button('Push deeper · 1 AP', 'expeditionChoice', '', { arg: 'push', disabled: busy || !E.campaignActionInfo(s,'push').allowed, reason:E.campaignActionInfo(s,'push').reason })}</div>`, 'RISK & REWARD');
 }
 
 function eventChoices() {
@@ -1014,10 +1266,11 @@ function yearDialog() {
   const news=noticesView(s).filter(n=>n.year===s.year&&n.kind!=='year'&&!(n.kind==='decision'&&n.target?.id==='journal'));
   const top=news.filter(n=>n.priority>=2).sort((a,b)=>b.priority-a.priority).slice(0,3),rest=news.filter(n=>!top.includes(n)),lines=s.yearReport||[];
   const row=(action,id,title,detail)=>`<button class="year-news" data-action="${action}" data-id="${esc(id)}" ${busy?'disabled':''}><strong>${esc(title)}</strong><span>${esc(detail)}</span></button>`;
-  const towns=s.cities.filter(c=>c.owner==='you').length,gold=Math.floor(s.gold),before=yearStart?.year===s.year-1?Math.floor(yearStart.gold):null;
+  const towns=s.cities.filter(c=>c.owner==='you').length,account=yearAccount?.year===s.year?yearAccount:null;
+  const gold=account?`Gold ${account.opening} → ${account.balance}`:`${Math.floor(s.gold)} gold`;
   const more=`${rest.length?noticesMarkup(rest,'year'):''}${lines.length?`<ul class="report-list">${lines.map(line => `<li>${esc(typeof line === 'string' ? line : line.text || JSON.stringify(line))}</li>`).join('')}</ul>`:''}`;
   const cards=inheritancePrompt&&!currentCardInfo().sealed&&(cardsMatter()?row(s.settings.guided?'cardOffer':'cardsDialog','',`${E.ruler(s).name} can carry legacy cards`,'Choose what this ruler takes through life.'):'');
-  showDialog('report', `Year ${s.year}`, `<div class="year-review"><p class="year-books"><strong>${before===null?`${gold} gold`:`Gold ${before} → ${gold}`}</strong> · ${towns} town${towns===1?'':'s'}</p>${health}${politics}${top.map(n=>row('openNotice',n.id,n.title,n.detail)).join('')}${cards||''}${story?row('focusStory','','A story of the realm is ready','It can wait as long as you like.'):''}${event?`<section class="year-event"><h3>${esc(event.title)}</h3><p>${esc(event.text)}</p>${eventChoices()}</section>`:`<div class="dialog-actions">${button('Return to the realm','closeDialog','',{primary:true})}</div>`}${fold('year-more','Everything that happened',String(rest.length+lines.length),more)}</div>`, 'THE YEAR IN REVIEW');
+  showDialog('report', `Year ${s.year}`, `<div class="year-review"><p class="year-books"><strong>${gold}</strong> · ${towns} town${towns===1?'':'s'}</p>${account?.change?`<p class="fine">${esc(account.change)}</p>`:''}${health}${politics}${top.map(n=>row('openNotice',n.id,n.title,n.detail)).join('')}${cards||''}${story?row('focusStory','','A story of the realm is ready','It can wait as long as you like.'):''}${event?`<section class="year-event"><h3>${esc(event.title)}</h3><p>${esc(event.text)}</p>${eventChoices()}</section>`:`<div class="dialog-actions">${button('Return to the realm','closeDialog','',{primary:true})}</div>`}${fold('year-more','Everything that happened',String(rest.length+lines.length),more)}</div>`, 'THE YEAR IN REVIEW');
 }
 function summaryDialog() {
   showDialog('summary', 'The chronicle of Willow', `<pre class="campaign-summary">${esc(E.campaignSummary(s))}</pre>${button('Download chronicle', 'downloadChronicle')}`, 'A REALM REMEMBERS');
@@ -1056,7 +1309,7 @@ function transactionMoment(before,learning=null){return detectMoment(before.stat
 function reopenDetail(previous){
   if(!previous)return;
   const {mode,id}=previous;
-  if(mode==='person')personDialog(id);else if(mode==='city')cityDialog(id);else if(mode==='diplomacy')diplomacyDialog(id);else if(mode==='army')armyDialog();else if(mode==='tree')treeDialog();else if(mode==='expedition'&&s.expedition)expeditionDialog();else if(mode==='report')yearDialog();else if(mode==='event'&&s.event)eventDialog();else if(mode==='succession')successionDialog();else if(mode==='appointment')appointmentDialog(id);else if(mode==='governor')governorDialog(id);else if(mode==='exploration')explorationDialog(id);else if(mode==='militaryCampaign')militaryCampaignDialog(id);else if(mode==='reports')reportsDialog();
+  if(mode==='person')personDialog(id,previous.draft);else if(mode==='city')cityDialog(id);else if(mode==='diplomacy')diplomacyDialog(id);else if(mode==='army')armyDialog();else if(mode==='tree')treeDialog();else if(mode==='expedition'&&s.expedition)expeditionDialog();else if(mode==='report')yearDialog();else if(mode==='event'&&s.event)eventDialog();else if(mode==='succession')successionDialog(id);else if(mode==='appointment')appointmentDialog(id);else if(mode==='governor')governorDialog(id);else if(mode==='exploration')explorationDialog(id);else if(mode==='militaryCampaign')militaryCampaignDialog(id);else if(mode==='reports')reportsDialog();
 }
 /** Play the fights just resolved, before the map moves on. Adds what was shown to `shown`. */
 async function showBattles(shown){
@@ -1137,10 +1390,12 @@ async function endYear(){
   if(busy||!hasCampaign()||isEnded())return;
   if(s.event){eventDialog();return;}
   if(s.expedition){expeditionDialog();return;}
-  const before=transactionSnapshot(),shown=new Set();lastFeedback='';yearStart={year:s.year,gold:s.gold};busy=true;render();
+  const before=transactionSnapshot(),shown=new Set();lastFeedback='';busy=true;render();
   try{
     if(!E.endYear(s)){feedback(s.last||'Resolve the current decision before ending the year.');return;}
-    cue('year');selectedTile=null;armySheet=false;await showBattles(shown);await view.transition(before.state,E.knowledgeView(s));render();await presentMoment(before,null,shown);
+    const received=E.knowledgeView(s);
+    yearAccount={year:received.year,opening:Math.floor(before.state.gold),balance:Math.floor(received.gold),change:E.treasuryReview(before.state,received)};
+    cue('year');selectedTile=null;armySheet=false;await showBattles(shown);await view.transition(before.state,received);render();await presentMoment(before,null,shown);
   }finally{busy=false;render();}
   if(isEnded()||(s.campaign.won&&!s.campaign.continued))campaignDialog();else{yearDialog();drift(s.year);}
 }
@@ -1161,6 +1416,7 @@ async function handleAction(action, id, rawArg) {
     case 'explorationDialog': explorationDialog(id);return;
     case 'militaryCampaignDialog': militaryCampaignDialog(id);return;
     case 'reportsDialog': reportsDialog();return;
+    case 'treasuryDialog': treasuryDialog();return;
     case 'submitDefence': {
       const urgent=$('direction-urgent')?.checked===true,budget=Number($('defence-budget')?.value),cityId=$('defence-town')?.value,priority=$('defence-priority')?.value,risk=$('defence-risk')?.value;
       const a=withKnowledge(()=>appointmentForPerson(id));
@@ -1220,6 +1476,7 @@ async function handleAction(action, id, rawArg) {
     case 'personDialog': personDialog(id); return;
     case 'treeDialog': treeDialog(); return;
     case 'successionDialog': successionDialog();return;
+    case 'reviewSuccession': successionDialog({from:id,personId:dialogMode?.id,draft:id==='profile'?profileDraft():null});return;
     case 'openNotice': openLinkedNotice(id,false);return;
     case 'focusNotice': openLinkedNotice(id,true);return;
     case 'offerSettlement': {const info=E.settlementActionInfo(E.knowledgeView(s),id,arg?.kind,arg?.targetId||null);if(!info.allowed){feedback(info.reason);return;}await mutate(()=>E.offerSettlement(s,id,arg.kind,arg.targetId||null));return;}
@@ -1254,7 +1511,7 @@ async function handleAction(action, id, rawArg) {
       showDialog('legacyConfirm', 'Return to your earlier household?', '<p>This imports your original prototype family into the expanded realm. Your original save stays untouched; the current Dynasties campaign is replaced.</p><div class="dialog-actions">'+button('Export current save','exportSave')+button('Import household','legacyConfirm','',{primary:true})+'</div>', 'EARLIER PROTOTYPE'); return;
     }
     case 'legacyConfirm': {
-      try { const legacy=JSON.parse(localStorage.getItem(LEGACY_KEY)); const imported=validateSave(E.migrate(legacy));syncCards();persistProfile();s=imported;view?.reset();draftRuler=null;saveBlocked=false;firstVisit=false; selectedTile=null; closeDialog({restore:false}); lastFeedback='Your earlier household has arrived in the expanded realm.'; render(); } catch { feedback('That earlier save could not be imported. The original remains untouched.'); } return;
+      try { const legacy=JSON.parse(localStorage.getItem(LEGACY_KEY)); const imported=validateSave(E.migrate(legacy));syncCards();persistProfile();s=imported;yearAccount=null;view?.reset();draftRuler=null;saveBlocked=false;firstVisit=false; selectedTile=null; closeDialog({restore:false}); lastFeedback='Your earlier household has arrived in the expanded realm.'; render(); } catch { feedback('That earlier save could not be imported. The original remains untouched.'); } return;
     }
     case 'startCampaign': {
       const options={mapSize:Number($('setup-map-size').value),scenario:$('setup-scenario').value,difficulty:$('setup-difficulty').value,ambition:$('setup-ambition').value,actions:Number($('setup-actions').value),lifespan:Number($('setup-lifespan').value),fog:$('setup-fog').checked,rules:'core',autoHeir:$('setup-auto-heir').checked,graceYears:$('setup-grace').checked?3:0};
@@ -1267,7 +1524,32 @@ async function handleAction(action, id, rawArg) {
     case 'succeed': if(await mutate(()=>E.succeed(s))){if(!isEnded()&&!(s.campaign.won&&!s.campaign.continued)){if(s.settings.guided)cardOffer();else cardsDialog();}}return;
     case 'promise': await mutate(()=>E.promise(s,id,arg)); return;
     case 'resolveClaim': await mutate(()=>E.resolveClaim(s,id,arg)); return;
-    case 'marry': await mutate(()=>E.marry(s,id,arg)); return;
+    case 'marry': if (!E.isCore(s)) await mutate(()=>E.marry(s,id,arg)); return;
+    case 'profileWork': {
+      if (dialogMode?.mode !== 'person' || !$('profile-work')) return;
+      const key = `work-${dialogMode.id}`, work = $('profile-work');
+      work.hidden = !work.hidden;
+      if (work.hidden) openFolds.delete(key); else openFolds.add(key);
+      document.querySelector('[data-action="profileWork"]').setAttribute('aria-expanded', String(!work.hidden));
+      return;
+    }
+    case 'findMatch': openMatches(id, dialogMode && {...dialogMode, draft:profileDraft()}); return;
+    case 'reviewMatch': {
+      if (dialogMode?.mode !== 'marriage' || dialogMode.offer) return;
+      if (!dialogMode.offers.some(o => o.candidateId === id)) return;
+      const {id:personId, origin} = dialogMode;
+      const offer = withKnowledge(() => E.marriageOffers(s, personId).offers.find(o => o.candidateId === id));
+      if (!offer) openMatches(personId, origin, 'That proposal is no longer available.');
+      else withKnowledge(displayMatches, {...dialogMode, offer});
+      return;
+    }
+    case 'backToMatches':
+      if (dialogMode?.mode === 'marriage') openMatches(dialogMode.id, dialogMode.origin);
+      return;
+    case 'waitMarriage':
+      if (dialogMode?.mode === 'marriage') leaveMatches(dialogMode);
+      return;
+    case 'confirmMarriage': await confirmMarriage(); return;
     case 'recover': await mutate(()=>E.recover(s,id,arg)); return;
     case 'respondPoliticalThreat': await mutate(()=>E.respondPoliticalThreat(s,id,arg)); return;
     case 'manageInitiative': {const info=withKnowledge(()=>E.initiativeView(s,id)?.actions?.[arg]);if(!info?.allowed){feedback(info?.reason||'This activity instruction is not available from the received account.');return;}await mutate(()=>E.manageInitiative(s,id,arg));return;}
@@ -1283,7 +1565,14 @@ async function handleAction(action, id, rawArg) {
     case 'restArmy': await mutate(()=>E.restArmy(s,id),{response:true}); return;
     case 'reinforce': await mutate(()=>E.reinforce(s,id),{response:true}); return;
     case 'visit': await mutate(()=>E.visit(s,id),{response:true}); return;
-    case 'diplomacy': await mutate(()=>E.diplomacy(s,id,arg)); return;
+    case 'diplomacy': {
+      const signed=await mutate(()=>E.diplomacy(s,id,arg));
+      if(signed&&arg==='alliance'&&dialogMode?.mode==='diplomacy'){
+        const receipt=withKnowledge(()=>s.log.find(e=>e.type==='diplomacy'&&e.year===s.year));
+        if(receipt){feedback(receipt.text);$('game-dialog').scrollTop=0;}
+      }
+      return;
+    }
     case 'startExpeditionSelected': {
       const ids=[...document.querySelectorAll('[name="expedition-party"]:checked')].map(input=>input.value);
       if(ids.length<1||ids.length>3){feedback('Choose between one and three heroes for the expedition.');return;}
@@ -1312,7 +1601,7 @@ const freshSeed=()=>crypto.getRandomValues(new Uint32Array(1))[0]||1;
 function startCampaign(options){
   if(busy)return false;
   syncCards();persistProfile();
-  s=E.fresh(options);
+  s=E.fresh(options);yearAccount=null;
   E.startKnowledge(s);
   view?.reset();firstVisit=false;saveBlocked=false;selectedTile=null;armySheet=false;goalOpen=false;activeTab='household';zoom=1;
   lastFeedback=options.guided?'Tap Show me to find your first goal.':'';draftRuler=null;inheritanceRuler=s.ruler;inheritancePrompt=true;unlockNotices=[];
@@ -1323,6 +1612,8 @@ function selectMapTile(x,y,metadata={}){
   if(busy||!hasCampaign()||document.querySelector('dialog[open]'))return;
   if(metadata.armyId&&E.selectArmy(s,metadata.armyId)){armySheet=!selectedTile?!armySheet:true;selectedTile=null;}
   else {selectedTile={x,y};armySheet=false;}lastFeedback='';cue('tile');render();
+  // A tap leaves focus on the map. Keep the warning above the sticky order bar.
+  $('battle-fate')?.closest('button').scrollIntoView({block:'nearest'});
 }
 
 // A phone has no hover, so tapping a blocked button says why it is blocked.
@@ -1344,6 +1635,7 @@ appointmentDialog=((read)=>(...args)=>withKnowledge(read,...args))(appointmentDi
 governorDialog=((read)=>(...args)=>withKnowledge(read,...args))(governorDialog);
 explorationDialog=((read)=>(...args)=>withKnowledge(read,...args))(explorationDialog);
 militaryCampaignDialog=((read)=>(...args)=>withKnowledge(read,...args))(militaryCampaignDialog);
+treasuryDialog=((read)=>(...args)=>withKnowledge(read,...args))(treasuryDialog);
 reportsDialog=((read)=>(...args)=>withKnowledge(read,...args))(reportsDialog);
 treeDialog=((read)=>(...args)=>withKnowledge(read,...args))(treeDialog);
 successionDialog=((read)=>(...args)=>withKnowledge(read,...args))(successionDialog);
@@ -1362,7 +1654,7 @@ $('map').addEventListener('click',event=>{
   if(army){const a=E.knowledgeView(s).armies.find(a=>a.id===army.dataset.army);if(a)selectMapTile(a.x,a.y,{armyId:a.id});return;}
   if(tile)selectMapTile(Number(tile.dataset.x),Number(tile.dataset.y));
 });
-$('map').addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){const tile=event.target.closest('[data-x][data-y]');if(tile){event.preventDefault();tile.dispatchEvent(new MouseEvent('click',{bubbles:true}));if(!$('confirm-route').disabled)$('confirm-route').focus();}}});
+$('map').addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){const tile=event.target.closest('[data-x][data-y]');if(tile){event.preventDefault();tile.dispatchEvent(new MouseEvent('click',{bubbles:true}));if(!$('confirm-route').disabled)($('route-info').querySelector('[data-action="reviewSuccession"]')||$('confirm-route')).focus();}}});
 $('confirm-route').onclick=confirmJourney;
 $('cancel-route').onclick=()=>{stopJourney=true;feedback('Stopping after the current response.');};
 $('end-year').onclick=endYear;
@@ -1379,10 +1671,15 @@ $('zoom-reset').onclick=()=>view?.resetView();
 $('focus-army').onclick=()=>{if(busy||!hasCampaign())return;const army=E.activeArmy(E.knowledgeView(s));if(army)view?.focus(army.x,army.y);};
 $('rotate-left').onclick=()=>view?.rotate(-Math.PI/6);$('rotate-right').onclick=()=>view?.rotate(Math.PI/6);
 $('game-dialog').addEventListener('close',restoreDialogOrigin);
-$('game-dialog').addEventListener('cancel',event=>{if(busy)event.preventDefault();});
+$('game-dialog').addEventListener('cancel', event => {
+  if (busy || dialogMode?.mode === 'marriage') {
+    event.preventDefault();
+    dismissDetail();
+  }
+});
 document.addEventListener('toggle',event=>{const details=event.target;if(details.matches?.('[data-fold]')){if(details.open)openFolds.add(details.dataset.fold);else openFolds.delete(details.dataset.fold);}},true);
 document.addEventListener('click',event=>{
-  const closer=event.target.closest('[data-close]');if(closer){if(!busy)closeDialog();return;}
+  const closer=event.target.closest('[data-close]');if(closer){dismissDetail();return;}
   const filter=event.target.closest('[data-card-filter]');if(filter){cardFilter=filter.dataset.cardFilter;cardsDialog();return;}
   const target=event.target.closest('[data-action]');if(target&&!target.disabled)handleAction(target.dataset.action,target.dataset.id,target.dataset.arg);
 });
@@ -1399,7 +1696,7 @@ $('import-file').addEventListener('change',async event=>{
     // Keep the imported value in memory until the player confirms replacement.
     const content=`<p>Import year ${imported.year}, generation ${imported.generation}, led by ${esc(imported.people.find(p=>p.id===imported.ruler)?.name)}?</p><p>Your current Dynasties save will be replaced. Export it first if you want to keep it.</p><p>Your collection is kept. Any unlocked cards in this import are added only when you confirm.</p><div class="dialog-actions">${button('Export current save','exportSave')}<button id="confirm-import" class="primary">Import this campaign</button></div>`;
     showDialog('importConfirm','Continue another family story',content,'IMPORT CAMPAIGN');
-    $('confirm-import').onclick=()=>{syncCards();if(incomingProfile)cardProfile=E.mergeCardProfiles(cardProfile,incomingProfile);s=imported;view?.reset();draftRuler=null;saveBlocked=false;selectedTile=null;firstVisit=false;lastFeedback='Campaign imported successfully.';closeDialog({restore:false});render();};
+    $('confirm-import').onclick=()=>{syncCards();if(incomingProfile)cardProfile=E.mergeCardProfiles(cardProfile,incomingProfile);s=imported;yearAccount=null;view?.reset();draftRuler=null;saveBlocked=false;selectedTile=null;firstVisit=false;lastFeedback='Campaign imported successfully.';closeDialog({restore:false});render();};
   }catch(error){showDialog('importError','Could not import that save',`<p>${esc(error.message)}</p><p>Your current campaign has not been changed.</p>${button('Keep playing','closeDialog')}`,'SAVE IMPORT');}
 });
 shell=createGameShell({

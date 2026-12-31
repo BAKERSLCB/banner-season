@@ -62,3 +62,7 @@ import './tests/sound-bank.test.mjs';
 
 import './tests/opening.test.mjs';
 import './tests/adventures.test.mjs';
+
+import './tests/heir-forecast.test.mjs';
+import './tests/treasury.test.mjs';
+import './tests/marriage-offers.test.mjs';

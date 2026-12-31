@@ -39,6 +39,16 @@ A town that reaches level 2, 3 or 4 offers two rewards and you keep one: a toll 
 
 `npm run balance` plays full campaigns with five scripted players on 40 maps per difficulty and checks them against targets. Scripts expose weak numbers; they do not show whether the game is fun.
 
+## Before making a deal
+
+Open an adult under **Family**, then tap **Find a match**, a candidate and **Agree**. **More → Diplomacy** offers the same list and lets you switch household members. In Core, a willing incoming spouse keeps their job. A base wedding costs 20 gold and one court decision. It improves relations by up to 25 and never creates an alliance. **Wait for free** takes you back without advancing time.
+
+In Year 1, a Cedar wedding buys three years of peace through Year 4. Reed already has peace through Year 6. A Reed wedding preserves that date. Inspect the person and their wishes as well as the treaty. A close relative, a married or unavailable adult, or someone who refuses cannot sign. Classic saves keep their original marriage action.
+
+- Tap **Gold** to inspect next year's receipts, costs, expiring agreements and projected balance. A proposal shows how it changes that estimate. A new ruler, lost town or other change can interrupt the forecast.
+- Check the **Succession council** beside a fatal order or a dangerous year. You can inspect or change the heir, then return to the forecast with the order still unissued. A manual heir must be available when the ruler dies.
+- An alliance pays three gold per covered year. Only Classic reduces expedition danger. In Core, any guardian treasure can complete the ruin quest, including War Scrolls.
+
 ## Separate 3D art preview
 
 Open `preview-3d.html` locally, or use **Visit the separate 3D art study** in the main menu. This is a separate, temporary playground for the first low-poly art direction. It uses the existing game rules for tile movement, action points, combat forecasts, rivals and yearly aging. Its map, family and treasury live only in memory: reload/reset starts fresh, and the campaign/card save keys are never read or written. Only presentation preferences use `banner-season-3d-preferences-v1`.
@@ -116,6 +126,8 @@ Balance remains provisional: a terrain-aware test planner can complete standard 
 - `dist/core.mjs`: shared state helpers and seeded randomness.
 - `dist/engine.mjs`: public facade, map generation, movement/combat, NPCs, yearly integration and save migration.
 - `dist/family.mjs`: character growth, family roles, succession, politics and inheritance.
+- `dist/marriage.mjs` and `dist/marriage-sheet.mjs` handle saved candidates, offer terms and their display.
+- `dist/treasury.mjs` projects next year's accounts from information the ruler has received.
 - `dist/mortality.mjs`: pure combat, wound and expedition death forecasts shared by the engine and interface.
 - `dist/campaign.mjs`: annual events, expeditions, rival dynasties, diplomacy and campaign objectives.
 - `dist/cards.mjs`: permanent card catalogue/profile, per-ruler inheritance, unlocks, derived bonuses and ambition progress.
@@ -135,6 +147,8 @@ Balance remains provisional: a terrain-aware test planner can complete standard 
 - `dist/map-view.mjs` and `dist/style.css`: SVG tabletop map and responsive presentation.
 
 ## Verification
+
+Run `npm run test:offers` for the marriage, succession and treasury checks. [Playtest A](tests/QA-OFFERS.md) has the phone scenarios, expected balances and browser commands.
 
 `npm run test:mortality` covers fatal battles and wounds, immediate inheritance, heir eligibility, permanent loss after victory, expedition fatalities and save compatibility. `npm run test:browser:mortality` checks actual attack/rest flows, risk information, succession and campaign-loss UI, reload and mobile bounds. Model checks are included in `npm test`; evidence and provisional balance limits are in `tests/QA-MORTALITY.md`.
 

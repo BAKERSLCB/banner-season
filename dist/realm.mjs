@@ -150,30 +150,53 @@ export function realmTownEffects(s,cityId){
   if(!s.cities.some(c=>c.id===cityId&&c.owner==='you'))return effects;
   const town=townState(s,cityId);return withRewards(s,town,plotEffects(cityId,seatedPlots(cityId,town)));
 }
+export function incomeAdjustments(s,building){
+  const condition={harvest:3,drought:-3,winter:-2}[s.realm?.condition]||0;
+  const shielded=condition<0&&building.climateShield;
+  const edict=s.realm?.activeEdict;
+  return {weather:shielded?0:condition,shielded,prosperity:edict?.year===s.year&&edict.id==='prosperity'?3:0};
+}
 export function realmYearEffects(s,cityId=null){
   const active=s.realm?.activeEdict?.year===s.year?s.realm.activeEdict.id:null;
   const effects={income:0,healing:cityId===null&&active==='care'?5:0,garrison:0,guardCap:0};
   const city=s.cities.find(c=>c.id===cityId&&c.owner==='you');if(!city)return effects;
   effects.healing=active==='care'?5:0;
   const building=realmTownEffects(s,cityId);
-  let condition={harvest:3,drought:-3,winter:-2}[s.realm?.condition]||0;
-  if(condition<0&&building.climateShield)condition=0;
-  effects.income=building.gold+condition+(active==='prosperity'?3:0);
+  const {weather,prosperity}=incomeAdjustments(s,building);
+  effects.income=building.gold+weather+prosperity;
   effects.garrison=building.garrison+(active==='defence'?8:0);
   effects.guardCap=(active==='defence'?8:0)+rewardGuardCap(s,townState(s,cityId));
   return effects;
+}
+// The treasury and the actual transition use the same project placement.
+// Only copy the towns whose plots change. A preview never issues an order,
+// ages a project in the save, sends a report or advances the weather.
+function completedPlots(cityId,town,year){
+  const plots=seatedPlots(cityId,town),kind=town.project.id;
+  const tile=bestTile(cityId,plots,kind)||bestTile(cityId,plots,kind,3);
+  if(tile)plots.push({tile,kind,year});
+  return plots;
+}
+const incomingEdict=(realm,year)=>realm.edict?.year===year-1?{id:realm.edict.id,year}:null;
+export function nextRealm(s){
+  const realm=s.realm||initialRealm(s),year=s.year+1,towns={...realm.towns};
+  for(const c of ownedCities(s)){
+    const t=towns[c.id],p=t?.project;
+    if(p?.remaining===1&&p.started<year)towns[c.id]={...t,plots:completedPlots(c.id,t,year),project:null};
+  }
+  return {...realm,towns,condition:realm.forecast,activeEdict:incomingEdict(realm,year),edict:null};
 }
 export function applyRealmYear(s){
   if(!canPlay(s))return false;
   ensureRealm(s);const r=s.realm;if(s.year<=r.lastAppliedYear)return false;
   r.lastAppliedYear=s.year;
   r.condition=r.forecast;r.forecast=conditionFor(r.seed,s.year+1);
-  r.activeEdict=r.edict?.year===s.year-1?{id:r.edict.id,year:s.year}:null;r.edict=null;
+  r.activeEdict=incomingEdict(r,s.year);r.edict=null;
   for(const city of ownedCities(s)){
     const t=r.towns[city.id],project=t?.project;if(!project||project.started>=s.year)continue;
     const observation=beginObservation(s,{source:city.name,location:city});
     project.remaining--;
-    if(project.remaining<=0){const plots=seatedPlots(city.id,t),tile=bestTile(city.id,plots,project.id)||bestTile(city.id,plots,project.id,3);if(tile)plots.push({tile,kind:project.id,year:s.year});setPlots(s,t,plots);t.project=null;city.history.push(`Completed ${buildings.get(project.id).name} in Year ${s.year}.`);note(s,`${city.name} completes its ${buildings.get(project.id).name}. Its benefits begin this year.`,'project');}
+    if(project.remaining<=0){setPlots(s,t,completedPlots(city.id,t,s.year));t.project=null;city.history.push(`Completed ${buildings.get(project.id).name} in Year ${s.year}.`);note(s,`${city.name} completes its ${buildings.get(project.id).name}. Its benefits begin this year.`,'project');}
     endObservation(s,observation,`${city.name} reports on its building project.`);
   }
   if(r.activeEdict?.id==='care')for(const p of s.people)if(!p.exiled&&!['Deceased','Rebel','Exiled'].includes(p.role)){const observation=beginObservation(s,{source:p.id,location:personLocation(s,p.id)});p.stress=clamp(p.stress-8);endObservation(s,observation);}

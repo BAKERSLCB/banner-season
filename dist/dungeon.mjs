@@ -6,7 +6,7 @@ import {combatNumbers} from './engine.mjs';
 import {openBattle} from './battle-record.mjs';
 import {cardModifiers,recordCardEvent} from './cards.mjs';
 import {recordPersonalExpedition} from './personal-goals.mjs';
-import {completeQuest} from './campaign.mjs';
+import {completeQuest,CORE_RUIN_OBJECTIVE} from './campaign.mjs';
 import {isCore} from './rules.mjs';
 
 export const DUNGEON=Object.freeze({
@@ -47,6 +47,9 @@ const integer=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
 /** Gives ruins their dungeon. Safe on saves from before dungeons existed. */
 export function ensureDungeons(s,{validate=false}={}){
   if(!isCore(s))return;
+  // Older Core saves store the Classic objective alongside their progress.
+  const quest=s.quests?.find(q=>q?.id==='relic');
+  if(typeof quest?.description==='string')quest.description=CORE_RUIN_OBJECTIVE;
   s.relics??=[];
   s.pois.filter(isRuin).forEach((p,i)=>{
     p.dungeon??={tier:1,seed:Math.max(1,Math.floor(roll(s.rng,i,p.x,p.y)*4294967295))};
