@@ -6,6 +6,8 @@ This is the design for future playtests. The decisions through §5.2.4.6 came fr
 
 [Two allies at war](Alliances.md) · [Playtests](Playtests.md) · [Implementation issues](Backlog.md)
 
+[Match cards #53](https://github.com/BAKERSLCB/banner-season/issues/53) · [Household #54](https://github.com/BAKERSLCB/banner-season/issues/54) · [Payments #57](https://github.com/BAKERSLCB/banner-season/issues/57) · [Property #60](https://github.com/BAKERSLCB/banner-season/issues/60) · [Residence #61](https://github.com/BAKERSLCB/banner-season/issues/61) · [Alliance calls #67](https://github.com/BAKERSLCB/banner-season/issues/67)
+
 ## Design decisions
 
 ### Game-wide design principle
@@ -134,7 +136,7 @@ The player can support either house or stay neutral. If Cedar attacks Reed, advi
 
 **Agreed on Option C.** Determine the loss separately for each house based on the circumstances of the conflict and the player's existing relationship with that house. Both houses lose trust. Either house may react more strongly.
 
-For example, Reed might have relied on a promise of help to save its last town, while Cedar expected to win without assistance. In that case, Reed could take the refusal harder. The factors and their weights remain open for balancing.
+For example, Reed might have relied on a promise of help to save its last town, while Cedar expected to win without assistance. In that case, Reed could take the refusal harder. The [suggested weights](Alliances.md#how-each-house-reacts-to-neutrality) are provisional.
 
 ### 5.2.4.3. Can staying neutral cost the player an alliance?
 
@@ -164,7 +166,7 @@ For example, the player secretly pays Reed's soldiers. If Cedar discovers who pa
 
 ### 5.2.4.8. Public obligations and secret intervention
 
-Use a mutual defence pact with one bounded call per ally per war. The defender has a stronger claim to help. The player still chooses. Supporting the aggressor requires an explicit decision or a named commitment. A public intervention breaks the opposing pact. An independent wedding truce still protects the couple's houses from direct attack through its stated date.
+Use a mutual defence pact with one bounded call per ally per war. The defender has a stronger claim to help. The player still chooses. Supporting the aggressor requires an explicit decision or a named commitment. A public intervention breaks the opposing pact and immediately makes the other house an enemy. An independent wedding truce still protects the couple's houses from direct attack through its stated date.
 
 Keep the three public answers in §5.2.4.1. A player who declares neutrality can later offer covert aid from Diplomacy. Both original losses of trust still apply. Discovery ends any surviving opposing pact immediately. The marriage and independent treaties have their own terms. The first possible attack date must be visible.
 
@@ -174,7 +176,7 @@ See [Two allies at war](Alliances.md) for the two-sided conflict, separate house
 
 Start with one promise the game can actually check, such as an eligible family member receiving the next available governorship by Year 7. Name the beneficiary, slot, deadline, competing claim and consequence. A caretaker does not satisfy the promise. An existing post can be guaranteed only while the holder remains eligible. No simultaneous command and governorship.
 
-Let the person bargain for a different legal opportunity. If the named town falls or the beneficiary becomes unavailable, offer a substitute, a negotiated release or a recorded breach. Only the beneficiary's accepted substitute discharges the promise. The original deadline survives a change of ruler.
+Let the person bargain for a different legal opportunity. If the named town falls or the beneficiary becomes unavailable, offer a substitute, a negotiated release or a recorded breach. A substitute replaces the original duty only if the beneficiary agrees. The original deadline survives a change of ruler.
 
 ### 5.2.6. Valuables and pledges
 
@@ -207,7 +209,7 @@ A willing adult may accept. A conditional adult identifies one unmet concern. An
 
 ### The offer on a phone
 
-The three candidate cards are a shortlist. Each decision on a settlement has at most three actions. Start with **Agree**, **Counter** and **Walk away**. Counter opens up to two complete alternatives and **Back**. Submit one counter per offer. A refusal names the obstacle and ends this exchange. Keep the other house's response and deadline visible. Waiting, closing and inspecting cost nothing. A typical uncontested marriage still takes three taps from an adult's profile.
+The shortlist holds up to three candidate cards. Each decision on a settlement has at most three actions. Start with **Agree**, **Counter** and **Walk away**. Counter opens up to two complete alternatives and **Back**. Submit one counter per offer. A refusal names the obstacle and ends this exchange. Keep the other house's response and deadline visible. Waiting, closing and inspecting cost nothing. A typical uncontested marriage still takes three taps from an adult's profile.
 
 Use the same preview from Family and Diplomacy. Here is a controlled Year 1 example using the current base terms and two eligible adults. Names and jobs illustrate the proposed cards. Peace dates and relation changes match the current engine.
 
@@ -229,13 +231,13 @@ When a card would remove the last eligible heir or hand someone a sixth town, pu
 | Default | A missed fixed payment records arrears and one opportunity to cure by the next review, substitute a legal concession or accept breach. A variable share of zero income is zero unless guaranteed. | No negative treasury, silent debt forgiveness, compounding loop or repeated annual penalty for the same missed payment. |
 | Inherit | Show the most consequential live obligation. Let the successor honour, seek one revision or repudiate it with visible consequences. Original terms stand until replaced or broken. | Reloading a transition cannot issue a fresh deadline or pay a second instalment. |
 
-**Example.** A Year 5 agreement assigns Rivergate's four annual toll gold for Years 6 and 7. With uninterrupted ownership, Willow keeps the town and sends eight gold in total. If the ruler dies after the first payment, the successor owes the second. If the source is lost before Year 7, the unguaranteed share pays zero and the named fallback applies. A fixed four-gold instalment would still be owed.
+**Example.** A Year 5 agreement assigns four gold per year from Rivergate’s tolls for Years 6 and 7. With uninterrupted ownership, Willow keeps the town and sends eight gold in total. If the ruler dies after the first payment, the successor owes the second. If the source is lost before Year 7, the unguaranteed share pays zero and the named fallback applies. A fixed four-gold instalment would still be owed.
 
 For a negotiated town transfer, move ownership, plots, earned rewards and future gift income together. The outgoing governor vacates office. Keep the town guard in place under the new owner. Move field armies to distinct legal friendly or open tiles before sealing terms, or reject the deal if no safe move exists. Keep named debts with their signatories. Identify blocked promises before agreement. A caretaker holds the seat while a legal appointment is pending. No battle loot, combat experience, duplicate level reward or free soldiers. Check the player's conquest goal immediately after the entire exchange and keep the normal rival warning window.
 
 ### Order of delivery
 
-1. Offer real, stable adults from both rival houses, with a willing incoming spouse as the shortest test. Display the peace delta and heir warning. Preserve the opening conquest.
+1. Offer real, stable adults from both rival houses, with a willing incoming spouse as the shortest test. Display the extra years of peace and heir warning. Preserve the opening conquest.
 2. Add the generated extended family, objections, jobs and offers in both directions. Test a refusal and an offer that becomes invalid after save and reload.
 3. Add the dated toll agreement, one counter, a disputed governorship and inherited obligations. Only offer clauses with working fulfilment, default and return paths. Rival treasuries, personal wealth, borrowing and captives each need an actual model before the corresponding terms appear.
 4. Exercise foreign residence, contested succession and an outright sixth-town transfer. Test the final town changing hands through marriage and verify that an income right alone cannot win.
@@ -260,4 +262,4 @@ Use this as a coverage checklist. A straightforward wedding needs no optional cl
 
 Show what each house gives and any personal conditions. Distinguish immediate transfers from dated promises. For a promise, specify who owes what to whom, when it comes due and what happens if it is broken. Recheck both houses’ positions and the couple’s willingness after a material change.
 
-Only offer terms the campaign can honour. Some proposals depend on future systems such as formal territorial claims, rival treasuries or captives.
+Only offer terms the campaign can honour. Keep unsupported terms out of the adviser’s offers until the game can represent the underlying claims, rival treasuries or captives.

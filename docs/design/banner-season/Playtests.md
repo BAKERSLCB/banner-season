@@ -6,9 +6,15 @@ Start by giving the player a reason to **wait**. In Year 1, a Reed wedding can i
 
 These are design targets. The game at [112cff9](https://github.com/BAKERSLCB/banner-season/tree/112cff9c3b17f6cf035a42ed404c3e20d7c9063a) is the reference build. The original review ranks the first twelve by value. The order below follows dependencies. The first playable wedding does not require a complete war simulator.
 
+## How to use the issues
+
+Treat each pass as a player question. A pass can contain several independently testable changes. The [GitHub roadmap](https://github.com/BAKERSLCB/banner-season/issues/80) tracks progress, and the [index](Backlog.md) links every review ID to its issue. Record baseline and outcome evidence under [#77](https://github.com/BAKERSLCB/banner-season/issues/77).
+
 ## A. See the bargain
 
 ### R01 and R02 · Correct two descriptions
+
+[Guardian treasure #49](https://github.com/BAKERSLCB/banner-season/issues/49) · [Alliance benefits #50](https://github.com/BAKERSLCB/banner-season/issues/50)
 
 In Core, change the quest to **Bring back a guardian's treasure**. Retain its saved ID, completion and single 20-gold reward. Test War Scrolls, hoard, drill and a relic, plus leaving early and a previously completed save. Keep Classic's actual heirloom condition. The current [guardian reward](../../../dist/dungeon.mjs) completes the same quest for every treasure.
 
@@ -16,17 +22,23 @@ Describe only the benefits that work in the current [campaign rules](../../../di
 
 ### M02 · Who inherits if I lose?
 
+[Succession preview #51](https://github.com/BAKERSLCB/banner-season/issues/51)
+
 Put the heir's name and readiness beside a fatal ruler forecast and before a dangerous year transition. If nobody can inherit, say the dynasty ends. Offer the succession council without issuing the original order. Reopen the same target and recompute. For another commander, describe their own risk. Losing them is consequential but cannot by itself end a dynasty led by somebody else.
 
 Use the same eligibility and automatic replacement rules as [family.mjs](../../../dist/family.mjs) and the same fatal risk as [mortality.mjs](../../../dist/mortality.mjs). Read-only previews must leave the random sequence intact. Compare guided and manual succession, a named 16-year-old, an adult abroad, a returning envoy, an injured ruler and a non-ruler commander. A nonfatal injury alone must never invent a disqualification.
 
 ### E01 · What can I afford next year?
 
+[Treasury preview #52](https://github.com/BAKERSLCB/banner-season/issues/52)
+
 Tap Gold to see opening cash, fixed receipts and costs, expiring agreements, net change and projected balance. Mark contingent receipts separately. Use current ownership and the correct paid year. Include town output, governors, realm effects, gifts, relics, trade, pact income, banner upkeep and signed obligations exactly once. If a payment cannot be covered, show when and why. A proposal shows **pay now**, **first affected year** and the change to this same forecast.
 
 Compare the forecast to the actual [annual transition](../../../dist/engine.mjs) with no intervening events. Repeat with two banners, expiring trade, a lost toll source, a changed governor and a succession that interrupts the transition. Explain differences when the forecast assumptions change. Contrast Rivergate's four gold with the separate five-gold Toll gate. Eight full gate payments equal the level-two War chest of 40 today.
 
 ### M01 · Choose a political marriage
+
+[Offers #53](https://github.com/BAKERSLCB/banner-season/issues/53) · [Family and consent #54](https://github.com/BAKERSLCB/banner-season/issues/54) · [Contracts #57](https://github.com/BAKERSLCB/banner-season/issues/57) · [Transfers #60](https://github.com/BAKERSLCB/banner-season/issues/60) · [Residence #61](https://github.com/BAKERSLCB/banner-season/issues/61)
 
 Open the same comparison from Family or Diplomacy. From an adult's profile, tap **Find a match**, a named adult and **Agree**. Compare the person, wishes, residence, job, immediate cost, peace gained and any heir or promise at risk. Waiting is free. Keep the candidates stable and recheck all terms on confirmation. The [full brief](Banner-Season-political-marriages.md) governs where it differs from the older review.
 
@@ -35,6 +47,8 @@ Test an eligible adult from Cedar and Reed, no eligible match, a refusal, a mate
 **Watch a player.** Ask which wedding buys extra peace, why they might wait and who inherits if the ruler dies. Observe the actual taps on a phone. The three-tap target applies to a willing, uncontested match.
 
 ## B. Make a deal change the route
+
+[Goals #55](https://github.com/BAKERSLCB/banner-season/issues/55) · [Counteroffers #56](https://github.com/BAKERSLCB/banner-season/issues/56) · [Rival initiative #58](https://github.com/BAKERSLCB/banner-season/issues/58) · [Governorship #59](https://github.com/BAKERSLCB/banner-season/issues/59)
 
 ### D02 · What does the other house want?
 
@@ -60,6 +74,8 @@ Test a town captured before the promised date, recaptured during a delay, or gra
 
 ## C. Make defiance worth considering
 
+[First decree #62](https://github.com/BAKERSLCB/banner-season/issues/62) · [Later succession #71](https://github.com/BAKERSLCB/banner-season/issues/71)
+
 ### F01 · One request from the Quiet Shrine
 
 The Keeper identifies a threatened harvest town and requests one year without an assault. Show a single expiry date to every house. Respect it to gain safe passage on a named route, fund a real evacuation with a quoted cost, or attack and lose access to shrine mediation. Keep the normal attack available wherever ordinary rules permit it. Evacuation protects residents but grants no right to attack with impunity.
@@ -67,6 +83,8 @@ The Keeper identifies a threatened harvest town and requests one year without an
 Start with a usable mediation request and one repair, such as a refugee escort. Reconciliation restores access once. Never remove ordinary diplomacy or self-defence. Do not issue another decree while one is active. Test player and rival defiance, town loss and expiry. If every tester obeys, make defiance more attractive before adding elections. If nobody cares, revisit the town and the value of passage.
 
 ## D. Remember who made the difference
+
+[Battle plans #63](https://github.com/BAKERSLCB/banner-season/issues/63) · [Promotions #64](https://github.com/BAKERSLCB/banner-season/issues/64) · [Fletcher #65](https://github.com/BAKERSLCB/banner-season/issues/65) · [Endings #45](https://github.com/BAKERSLCB/banner-season/issues/45)
 
 ### B01 · Hold or Press
 
@@ -88,7 +106,7 @@ When the banner returns, show the worker at home again. Test a banner with no bo
 
 ### U01 · Tell the ending
 
-Use [existing issue #45](https://github.com/BAKERSLCB/banner-season/issues/45). Lead with the final valley, elapsed years, rulers, the result and one decisive recorded choice. For a lost dynasty, connect the final cause to the last **known, preventable** risk and a legal alternative at the time. If no such choice was recorded, state the outcome plainly. Never claim that an alternative guaranteed victory.
+Lead with the final valley, elapsed years, rulers, the result and one decisive recorded choice. For a lost dynasty, connect the final cause to the last **known, preventable** risk and a legal alternative at the time. If no such choice was recorded, state the outcome plainly. Never claim that an alternative guaranteed victory.
 
 Test a sixth town gained through settlement, a rival's warned win, no adult heir, a successful succession and an old save with sparse history. Keep the full chronicle and download available. Continue only from an eligible win. Reopening the summary cannot award a second victory or revive a defeat.
 
@@ -96,7 +114,23 @@ Test a sixth town gained through settlement, a rival's warned win, no adult heir
 
 ## E. Test two allied houses at war
 
+[Rival conflict #66](https://github.com/BAKERSLCB/banner-season/issues/66) · [Public choice #67](https://github.com/BAKERSLCB/banner-season/issues/67) · [Covert aid #68](https://github.com/BAKERSLCB/banner-season/issues/68) · [Suspicion and proof #69](https://github.com/BAKERSLCB/banner-season/issues/69)
+
 Work through [the alliance scenarios](Alliances.md#acceptance-scenarios) in order. A limited two-sided dispute precedes public calls. Public neutrality and independent pact reactions precede the optional secret transfer. Ship no covert option without a working discovery path. Test a false accusation against a genuinely neutral house as well as proof against a donor.
+
+## Reference results before implementation
+
+These checks used the unchanged game at 112cff9 on Node 24.22.3. They establish a comparison point for future work.
+
+| Run | Observed result |
+| --- | --- |
+| `npm test` | 940 passed, none failed or skipped. |
+| `npm run balance -- 40` | All eight targets passed. The Standard builder and adventurer each won 32 of 40 starts. Both had a median winning year of 12. |
+| `npm run balance -- 40 rewards` | All three pairs passed. The level-two choices both showed 83% wins after rounding. A separate preference test is still needed. |
+| Year 1 weddings | With [the balance player's settings](../../../tests/balance-players.mjs) and seed 4242, separate calls to marry the ruler into Cedar or Reed matched the treasury and peace dates in M01. The current UI still selects the first rival. |
+| Quest reproduction | With the same settings, remove enemies in a fixture and top up the first army before each door of the first ruin. Choosing War Scrolls after the guardian completed the 20-gold heirloom quest with zero new heirlooms. |
+
+The scripted results cover the current build. The proposed phone flows, treaty choices and AI behaviour still need implementation and playtesting.
 
 ## Checks shared by all stages
 
