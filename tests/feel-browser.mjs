@@ -35,6 +35,7 @@ await test('music can be off while sounds stay on',page,async()=>{
 });
 await test('ending a year rings the bell',page,async()=>{await page.locator('#end-year').tap();await heard(page,'year');await idle(page);});
 
+await page.context().close();
 const town=await phone();
 await test('a town has its own tune and building is heard',town,async()=>{
   await town.evaluate(async key=>{const E=await import('./engine.mjs'),s=E.fresh({difficulty:'gentle',fog:false});s.enemies=[];s.gold=300;localStorage.setItem(key,JSON.stringify(s));},GAME);
@@ -44,18 +45,26 @@ await test('a town has its own tune and building is heard',town,async()=>{
   await town.locator('[data-town="close"]').tap();await tune(town,'map');
 });
 
+await town.context().close();
 const bare=await phone({},{silent:true});
 await test('a browser without audio plays the same game',bare,async()=>{
   await bare.locator('#restart').tap();await bare.locator('#end-year').tap();await idle(bare);
   assert.equal((await sound(bare)).state,'none');assert.ok(await bare.evaluate(()=>window.__bannerCampaign.getState().year)>=2);
 });
+await bare.context().close();
 const small=await phone({},{width:320});
 await test('the mute button fits the smallest phone beside the year, gold and court',small,async()=>{
   await small.locator('#restart').tap();
-  const boxes=await small.evaluate(()=>[...document.querySelectorAll('.game-topbar button,.hud>div')].filter(e=>e.getClientRects().length).map(e=>e.getBoundingClientRect()).map(r=>[r.left,r.right]));
+  // Gold is a button within its readout. Measure each control once, including
+  // the button's own padding, instead of comparing it with its container.
+  const boxes=await small.evaluate(()=>[...document.querySelectorAll('.game-topbar>button,.hud>div')]
+    .filter(e=>e.getClientRects().length).map(e=>(e.querySelector('button')||e).getBoundingClientRect())
+    .map(r=>[r.left,r.right]));
+  assert.equal(boxes.length,5,'Menu, Year, Gold, Court and Mute');
   boxes.forEach(([left,right],i)=>{assert.ok(left>=0&&right<=320);if(i)assert.ok(left>=boxes[i-1][1]-1,'overlap');});
 });
 
+await small.context().close();
 /** One weak neutral town beside the army, chosen and ready to attack. */
 async function besideTown(page){
   const town=await page.evaluate(async key=>{const E=await import('./engine.mjs'),s=E.fresh({difficulty:'gentle',fog:false,rules:'core'}),a=s.armies[0];s.enemies=[];s.gold=300;

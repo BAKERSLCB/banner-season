@@ -1,4 +1,5 @@
 import {BUILDINGS,PLOT_SIZE,HALL,buildingKind,tileLevel} from './town-rules.mjs';
+import {VALLEY} from './valley.mjs';
 import {cue,setMood} from './sound.mjs';
 import {burst} from './celebrate.mjs';
 
@@ -38,12 +39,20 @@ export function createTownScreen({getTown,getGold,placement,removal,place,remove
     const left=town.nextLevel?town.nextLevel.needs-town.buildings.length:0;
     $('#town-growth').textContent=town.nextLevel?`Level ${town.level} · ${left} more to level ${town.nextLevel.level}`:`Level ${town.level}`;
     renderTiles(town);renderReward(town);renderDetail(town);renderTray(town);
+    // The reward explanation changes the plot height. Move touch targets with
+    // the camera now so a second tap cannot hit a neighbour before resize.
+    scene?.resize();
   }
   // A new level's pick takes the sheet until it is made or put off.
   function renderReward(town){
     const box=$('.town-reward'),{pick}=town,open=Boolean(pick)&&!later;
     box.hidden=!open;$('.town-detail').hidden=$('.town-tray').hidden=open;if(!open){box.innerHTML='';return;}
-    box.innerHTML=`<h3 id="town-reward-title">Level ${pick.level} reward: pick one</h3>${problem?`<p class="is-problem">${esc(problem)}</p>`:''}<div>${pick.options.map(r=>`<button data-reward="${r.id}" ${working?'disabled':''}><span aria-hidden="true">${r.icon}</span><strong>${esc(r.name)}</strong><small>${esc(r.description)}</small></button>`).join('')}</div><button data-town="later">Decide later</button>`;
+    let payback='';
+    if(pick.level===2){
+      const gate=pick.options.find(r=>r.id==='toll-gate'),chest=pick.options.find(r=>r.id==='war-chest');
+      payback=`<p class="town-payback">${chest.purse/gate.gold} payments of ${gate.gold} match ${chest.purse} now. If the town falls, the new owner collects future tolls.${id==='rivergate'?` Rivergate’s ${VALLEY.tolls}-gold gift applies to either choice.`:''}</p>`;
+    }
+    box.innerHTML=`<h3 id="town-reward-title">Level ${pick.level} reward: pick one</h3>${problem?`<p class="is-problem">${esc(problem)}</p>`:''}<div>${pick.options.map(r=>`<button data-reward="${r.id}" ${working?'disabled':''}><span aria-hidden="true">${r.icon}</span><strong>${esc(r.name)}</strong><small>${esc(r.description)}</small></button>`).join('')}</div>${payback}<button data-town="later">Decide later</button>`;
   }
   function renderTiles(town){
     const open=new Set(town.open),focus=document.activeElement?.dataset?.tile,marks=[];let html='',best=0;const gains=new Map();

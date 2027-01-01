@@ -81,6 +81,7 @@ function friendlyTowns(a,known) {
   return known.towns.filter(c=>c.owner==='you'&&Number.isInteger(c.x)&&Number.isInteger(c.y)).sort((x,y)=>distance(x,a.actor)-distance(y,a.actor)||x.id.localeCompare(y.id));
 }
 function stewardship(p){return Math.max(0,p.attrs?.stewardship||0);}
+export const administrationIncome=p=>1+Math.floor(stewardship(p)/3);
 function strengthJudgement(p,a,guard,enemy) {
   let tolerance={cautious:.7,balanced:1,bold:1.4}[a.risk];
   if(p.trait==='Thoughtful')tolerance-=.15;
@@ -177,9 +178,9 @@ export function governorStep(s,a,hooks,services) {
       actor.ap-=2;town.project={id:building.id,remaining:building.years,started:s.year};return true;
     },building.cost);
   }
-  if(actor.ap>=2&&a.managedYear!==s.year)return perform('administer','progress',`Administers existing town affairs once this year; stewardship ${stewardship(p)} yields ${1+Math.floor(stewardship(p)/3)} gold.`,()=>{
+  if(actor.ap>=2&&a.managedYear!==s.year)return perform('administer','progress',`Administers existing town affairs once this year; stewardship ${stewardship(p)} yields ${administrationIncome(p)} gold.`,()=>{
     if(city.owner!=='you'||city.governorId!==p.id||actor.ap<2||a.managedYear===s.year)return false;
-    actor.ap-=2;a.managedYear=s.year;s.gold+=1+Math.floor(stewardship(p)/3);return true;
+    actor.ap-=2;a.managedYear=s.year;s.gold+=administrationIncome(p);return true;
   });
   return perform('wait','progress',`Maintains the town without another annual administration reward${a.funds<20?'; reserved funds are insufficient for a new project':''}.`);
 }

@@ -9,6 +9,7 @@ const open=(s,t)=>!['water','mountain'].includes(E.terrain(s,t.x,t.y))&&!s.citie
 const beside=(s,p)=>s.map.find(t=>E.distance(t,p)===1&&open(s,t));
 const passYear=s=>{while(s.event)assert.ok(s.event.choices.some(c=>E.resolveEvent(s,c.id)));assert.equal(E.endYear(s),true,s.last);};
 const ruin=s=>s.pois.find(p=>p.type==='ruin');
+const ruinQuest=s=>s.quests.find(q=>q.id==='relic');
 function atRuin(s=core()){const a=s.armies[0],t=beside(s,ruin(s));a.x=t.x;a.y=t.y;return {s,a,poi:ruin(s)};}
 /** Goes all the way down with an army that cannot lose. */
 function clear(s,a){for(const poi=ruin(s);E.dungeonView(s).depth<5;){a.hp=100;a.ap=8;assert.ok(E.openDoor(s,E.dungeonView(s).doors[0].id),poi.name);}}
@@ -40,6 +41,7 @@ test('leaving banks the gold and closes the ruin for some years',()=>{
   const {s,poi}=atRuin();E.enterDungeon(s,poi.id);const {gold}=s,{seed}=poi.dungeon;
   let found;while(!found?.gold)found=E.openDoor(s,E.dungeonView(s).doors.sort((a,b)=>b.gold-a.gold)[0].id);
   assert.equal(s.gold,gold);const carried=s.expedition.loot;E.leaveDungeon(s);assert.equal(s.gold,gold+carried);
+  assert.equal(ruinQuest(s).done,false);
   assert.equal(poi.done,true);assert.notEqual(poi.dungeon.seed,seed);assert.equal(poi.dungeon.tier,1);
   for(let i=0;i<E.DUNGEON.closedYears;i++){assert.equal(poi.done,true);s.enemies=[];passYear(s);}
   assert.equal(poi.done,false);assert.ok(s.notices.some(n=>/open again/.test(n.title)));E.migrate(s);
@@ -64,6 +66,91 @@ test('the guardian gives one of two treasures, and relics serve the realm',()=>{
   const other=core();other.relics=['harvest-idol','moon-bell'];const plain=core();other.armies[0].hp=plain.armies[0].hp=20;passYear(other);passYear(plain);
   assert.equal(other.gold,plain.gold+E.DUNGEON.harvest);assert.equal(other.armies[0].hp,plain.armies[0].hp+E.DUNGEON.healing);
 });
+test('importing a Core quest corrects its description without changing progress or gold',()=>{
+  for(const done of [false,true]){
+    const old=core(),quest=ruinQuest(old);
+    assert.equal(quest.description,'Bring back a guardian’s treasure.');
+    quest.description='Return from a ruin with an heirloom.';quest.done=done;
+    const copy=structuredClone(old),loaded=E.migrate(old);
+    assert.deepEqual(old,copy);
+    assert.deepEqual(ruinQuest(loaded),{...quest,description:'Bring back a guardian’s treasure.'});
+    assert.equal(loaded.gold,old.gold);
+    assert.deepEqual(E.migrate(loaded).quests,loaded.quests);
+  }
+});
+
+test('every guardian choice pays 20 gold exactly once, only relics add heirlooms',()=>{
+  for(const id of ['lessons','hoard','drill','dawn-standard']){
+    const {s,a,poi}=atRuin(core({autoHeir:id!=='hoard'}));
+    if(id==='drill')s.relics=E.RELICS.map(r=>r.id);
+    if(id==='hoard')assert.equal(s.heir,null);
+    assert.ok(E.enterDungeon(s,poi.id));clear(s,a);
+    assert.equal(ruinQuest(s).done,false);
+    assert.equal(E.dungeonView(s).depth,5);
+    const before=structuredClone(s),treasure=E.takeTreasure(s,id);
+    assert.equal(treasure.id,id);
+    assert.equal(ruinQuest(s).done,true);
+    assert.equal(s.gold,before.gold+before.expedition.loot+20+(id==='hoard'?E.DUNGEON.hoard:0));
+    if(id==='dawn-standard'){
+      assert.equal(s.heirlooms.length,before.heirlooms.length+1);
+      assert.equal(s.heirlooms.at(-1).name,treasure.name);
+      assert.deepEqual(s.relics,[id]);
+    }else{
+      assert.deepEqual(s.heirlooms,before.heirlooms);
+      assert.deepEqual(s.relics,before.relics);
+    }
+    if(id==='lessons')for(const stat of ['leadership','martial']){
+      assert.equal(E.person(s,s.heir).attrs[stat],E.person(before,s.heir).attrs[stat]+E.DUNGEON.lesson);
+    }
+    if(id==='drill')assert.equal(a.veteran,before.armies[0].veteran+3);
+    const loaded=E.migrate(s);
+    assert.equal(E.takeTreasure(loaded,id),false);
+    assert.equal(loaded.gold,s.gold);
+    assert.equal(ruinQuest(loaded).done,true);
+    const other=loaded.pois.find(p=>p.type==='ruin'&&p.id!==poi.id),army=loaded.armies[0];
+    const {x,y}=beside(loaded,other);
+    Object.assign(army,{x,y,hp:100,ap:8});
+    assert.ok(E.enterDungeon(loaded,other.id));clear(loaded,army);
+    const carried=loaded.expedition.loot;
+    assert.ok(E.takeTreasure(loaded,E.dungeonView(loaded).treasures[0].id));
+    assert.equal(loaded.gold,s.gold+carried);
+    assert.equal(E.migrate(loaded).gold,loaded.gold);
+  }
+});
+
+test('Classic still needs an actual heirloom from a returned expedition',()=>{
+  for(const depth of [1,2]){
+    const {s,poi}=atRuin(E.migrate(E.fresh({rules:'classic',seed:4242})));
+    assert.equal(ruinQuest(s).description,'Return from a ruin with an heirloom.');
+    assert.ok(E.startExpedition(s,poi.id,['hana']));
+    for(let i=0;i<depth;i++)assert.ok(E.expeditionChoice(s,'push'));
+    assert.equal(ruinQuest(s).done,false);
+    const {gold,heirlooms:{length},expedition:{loot}}=s;
+    assert.ok(E.expeditionChoice(s,'return'));
+    assert.doesNotMatch(s.last,/guardian/);
+    assert.equal(ruinQuest(s).done,depth===2);
+    assert.equal(s.heirlooms.length,length+(depth===2?1:0));
+    assert.equal(s.gold,gold+loot+(depth===2?20:0));
+  }
+});
+
+test('an older Core expedition explains the heirloom credit only when it completes the treasure quest',()=>{
+  for(const [depth,done] of [[1,false],[2,false],[2,true]]){
+    const {s:old,poi}=atRuin();
+    delete old.missions;delete old.relics;for(const p of old.pois)delete p.dungeon;
+    Object.assign(ruinQuest(old),{description:'Return from a ruin with an heirloom.',done});
+    old.expedition={poiId:poi.id,armyId:'willow',party:['hana'],depth,loot:20,risk:10,findings:[]};
+    const s=E.migrate(old),earned=depth>=2&&!done;
+    assert.equal(ruinQuest(s).description,'Bring back a guardian’s treasure.');
+    assert.ok(E.expeditionChoice(s,'return'));
+    assert.equal(s.last.includes('counts as a guardian’s treasure'),earned);
+    assert.equal(ruinQuest(s).done,done||earned);
+    assert.equal(s.gold,old.gold+20+(earned?20:0));
+    assert.equal(s.heirlooms.length,old.heirlooms.length+(depth>=2?1:0));
+    assert.equal(E.migrate(s).gold,s.gold);
+  }
+});
+
 test('hired healers work once',()=>{
   const {s,a,poi}=atRuin();s.gold=29;assert.equal(E.enterDungeon(s,poi.id,a.id,{healers:true}),false);s.gold=30;
   assert.equal(E.enterDungeon(s,poi.id,a.id,{healers:true}),true);assert.equal(s.gold,0);assert.equal(E.useHealers(s),false);

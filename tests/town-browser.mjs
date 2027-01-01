@@ -64,6 +64,9 @@ await test('leaving releases the drawing and returns to the map; the town is kep
   assert.equal(await page.locator('.town-tiles .is-built').count(),plots.length+1);assert.deepEqual((await saved(page)).realm.towns[HOME].plots,plots);
   await page.locator('[data-town="affairs"]').tap();assert.match(await page.locator('#dialog-title').innerText(),/Willow Home/);
 });
+// Each campaign owns a renderer. Release the previous phone before switching
+// fixtures so hidden maps do not compete for software WebGL frames.
+await page.context().close();
 const flat=await phone({renderer:'2d',reducedMotion:true});
 await test('without 3D the same plot works as a flat grid from the keyboard',flat,async()=>{
   await enter(flat);assert.equal(await flat.locator('.town-canvas').count(),0);
@@ -73,11 +76,13 @@ await test('without 3D the same plot works as a flat grid from the keyboard',fla
   assert.deepEqual((await saved(flat)).realm.towns[HOME].built,['garden']);
   await flat.keyboard.press('Escape');assert.equal(await flat.locator('#town-screen').isVisible(),false);
 });
+await flat.context().close();
 const core=await phone({renderer:'3d',reducedMotion:false},'core');
 await test('a new level offers two rewards that can wait, then pays the one picked',core,async()=>{
   await enter(core);
   for(const kind of ['house','field','garden']){await core.locator(`[data-kind="${kind}"]`).tap();const tile=kind==='garden'?await core.locator('.town-tiles .is-free:has(b)').first().getAttribute('data-tile'):await best(core);await tapTile(core,tile);await core.locator('[data-town="build"]').tap();await idle(core);}
   const picks=core.locator('.town-reward [data-reward]');assert.equal(await picks.count(),2);assert.equal(await core.locator('.town-tray').isVisible(),false);
+  assert.match(await core.locator('.town-payback').innerText(),/8 payments of 5 match 40 now.*new owner collects future tolls/);
   await core.screenshot({path:'/tmp/banner-town-reward.png'});
   const box=await core.locator('.town-reward').boundingBox();assert.ok(box.y+box.height<=664&&box.x>=0&&box.x+box.width<=390);
   await tapTile(core,(await saved(core)).realm.towns[HOME].plots[0].tile);assert.match(await core.locator('.town-detail').innerText(),/House/);await tapTile(core,(await saved(core)).realm.towns[HOME].plots[0].tile);
@@ -89,5 +94,5 @@ await test('a new level offers two rewards that can wait, then pays the one pick
   await core.reload();await core.waitForFunction(()=>window.__bannerCampaign);await core.locator('#menu-continue').tap();await enter(core);
   assert.equal(await core.locator('.town-reward').isVisible(),false);
 });
-await test('no uncaught browser errors',page,async()=>assert.deepEqual(errors,[]));
+await test('no uncaught browser errors',core,async()=>assert.deepEqual(errors,[]));
 await browser.close();if(failures.length)process.exit(1);

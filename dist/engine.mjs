@@ -12,6 +12,7 @@ import {
   atCity, tile, isBlocked, ownedCities, canPlay, normalizePerson
 } from './core.mjs';
 import { initFamily, yearFamily, ensureSuccession, resolveDeath, keepHeir } from './family.mjs';
+import {ensureMarriageCandidates} from './marriage.mjs';
 import {battleDeathRisk, ruthless} from './mortality.mjs';
 import {openBattle} from './battle-record.mjs';
 export {takeBattles} from './battle-record.mjs';
@@ -24,12 +25,14 @@ import {isCore,systemOn} from './rules.mjs';
 export * from './rules.mjs';
 import {settleValley,giftStrike,giftIncome,giftHealing,giftGarrison,reinforceCost,bannerCost,bannerUpkeep,siegeDamage,houseTarget,isHouse,yearValley,advanceRace,validateValley,VALLEY} from './valley.mjs';
 export * from './valley.mjs';
-import {ensureDungeons,yearDungeons,relicStrike,relicHealing,relicIncome,underground} from './dungeon.mjs';
+import {ensureDungeons,yearDungeons,relicStrike,relicHealing,underground} from './dungeon.mjs';
 export * from './dungeon.mjs';
+import {townIncome} from './treasury.mjs';
+export {treasuryForecast,treasuryReview} from './treasury.mjs';
 import {ensureMissions,yearMissions,arriveMissions} from './missions.mjs';
 export * from './missions.mjs';
 export {activeIllness, illnessDeathRisk, illnessOutlook} from './illness.mjs';
-import { initCampaign, yearCampaign, checkObjective, ensureStewardship, invalidateStewardship, validateAchievement, visitExplorationLandmark, enterExplorationRuin, explorationRuinChoice, explorationForecast } from './campaign.mjs';
+import { initCampaign, yearCampaign, checkObjective, ensureStewardship, invalidateStewardship, validateAchievement, migrateAllianceHistory, visitExplorationLandmark, enterExplorationRuin, explorationRuinChoice, explorationForecast } from './campaign.mjs';
 import {reconcileCards, ensureLegacy, cardModifiers, recordCardEvent, applyCardYear} from './cards.mjs';
 import {ensureRealm, applyRealmYear, realmTownEffects, realmYearEffects} from './realm.mjs';
 import {ensureStories, yearStories} from './stories.mjs';
@@ -323,6 +326,26 @@ function enemyObservation(s,e){
 }
 /** In core games your own standing walls shelter a banner inside them. */
 function shelter(s,a) { const c=atCity(s,a.x,a.y);return c?.owner==='you'&&c.guard>0?c:null; }
+function exposedTarget(s,e) {
+  return s.armies.filter(a=>a.hp>0&&distance(a,e)===1&&!underground(s,a)&&!(isCore(s)&&shelter(s,a))).sort((a,b)=>a.hp-b.hp)[0];
+}
+const strikesSpent=(s,e)=>isCore(s)&&e.struckYear===s.year&&e.strikes>=VALLEY.rivalStrikes;
+
+/** Only the next strike from a known, adjacent rival. Later movement, changes
+ * to targets and repeated attacks are not knowable from this position. */
+export function incomingBattleRisks(source) {
+  const s=knowledgeView(source),risks=[];
+  if(!ruthless(s)||!canPlay(s)||s.event||s.expedition)return risks;
+  for(const e of s.enemies) {
+    if(e.hp<=0||e.ap<2||!known(s,e.x,e.y)||holdsPeace(s,e)||atPeace(s,e.faction)||strikesSpent(s,e))continue;
+    const a=exposedTarget(s,e);
+    if(!a||!locallyKnown(s,a)||!known(s,a.x,a.y))continue;
+    const hit=combatNumbers(s,e,a,atCity(s,a.x,a.y));
+    const deathRisk=battleDeathRisk(s,a,hit.dealt);
+    if(deathRisk)risks.push({enemyId:e.id,leaderId:a.leaderId,deathRisk});
+  }
+  return risks;
+}
 function assaultWalls(s,e,c) {
   siegeWalls(s,e,c,VALLEY.wallsStrike);
   note(s,c.guard?`${e.name} attacks the walls of ${c.name}; ${c.guard} garrison remains.`:`${e.name} breaks the walls of ${c.name}. Your banner there is exposed.`,'battle');
@@ -339,10 +362,10 @@ export function npc(s) {
     const peace=atPeace(s,e.faction),house=isCore(s)&&isHouse(s,e.faction);
     if(holdsPeace(s,e)||peace&&!house){e.ap=0;continue;}
     const walled=peace||!isCore(s)?null:s.armies.map(a=>a.hp>0&&distance(a,e)===1&&shelter(s,a)).find(Boolean);
-    const adjacent=peace?null:s.armies.filter(a=>a.hp>0&&distance(a,e)===1&&!underground(s,a)&&!(isCore(s)&&shelter(s,a))).sort((a,b)=>a.hp-b.hp)[0];
+    const adjacent=peace?null:exposedTarget(s,e);
     if(adjacent&&isCore(s)){
       if(e.struckYear!==s.year){e.struckYear=s.year;e.strikes=0;}
-      if(e.strikes>=VALLEY.rivalStrikes){e.ap=0;continue;}
+      if(strikesSpent(s,e)){e.ap=0;continue;}
       if(e.ap>=2)e.strikes++;
     }
     if(adjacent&&e.ap>=2){e.ap-=2;const hit=combatNumbers(s,e,adjacent,atCity(s,adjacent.x,adjacent.y));const playerNumbers={dealt:hit.received,received:hit.dealt};registerBattle(s,adjacent,e,playerNumbers,e.name,null,true);actions.push({type:'attack',id:e.id,name:e.name,x:e.x,y:e.y,text:`${e.name} attacks ${person(s,adjacent.leaderId)?.name||'your army'}.`});continue;}
@@ -454,7 +477,7 @@ function endYearInternal(s) {
     applyRealmYear(s);
     for(const a of s.armies){const observation=beginObservation(s,{source:a.leaderId,location:a});if(a.hp<=0)regroup(s,a);else a.hp=Math.min(100,a.hp+(nearHome(s,a)?20:8)+(ownedCities(s).some(c=>c.specialty==='training'&&distance(c,a)<=1)?5:0)+Math.max(0,...ownedCities(s).filter(c=>distance(c,a)<=1).map(c=>realmTownEffects(s,c.id).healing))+realmYearEffects(s).healing+giftHealing(s)+relicHealing(s));beginRoleYear(s,person(s,a.leaderId));a.ap=remainingRoleActions(s,person(s,a.leaderId));bindRoleTime(s,person(s,a.leaderId),'army',a.id,a);reveal(s,a);endObservation(s,observation,'Annual strength and movement account.');}
     for(const a of s.appointments?.items||[])if(a.kind==='govern'&&a.status!=='ended'){const observation=beginObservation(s,{source:a.personId,location:personLocation(s,a.personId)});refreshGovernorActions(s,a);endObservation(s,observation,'Annual personal movement and administration account.');}
-    let income=0;for(const c of ownedCities(s)){const observation=beginObservation(s,{source:c.name,location:c});const amount=Math.max(0,8+(c.specialty==='trade'?6:0)+realmYearEffects(s,c.id).income+relicIncome(s));s.gold+=amount;income+=amount;recordCardEvent(s,'income',{amount});endObservation(s,observation,`Annual account from ${c.name}.`);}
+    let income=0;for(const c of ownedCities(s)){const observation=beginObservation(s,{source:c.name,location:c});const amount=townIncome(s,c);s.gold+=amount;income+=amount;recordCardEvent(s,'income',{amount});endObservation(s,observation,`Annual account from ${c.name}.`);}
     if(giftIncome(s)){s.gold+=giftIncome(s);income+=giftIncome(s);}
     s.gold=Math.max(0,s.gold-bannerUpkeep(s));
     const masons=giftGarrison(s);
@@ -514,6 +537,8 @@ function migrateState(old,knowledgeProjection) {
     for(const e of s.log)if(typeof e.text!=='string'||!Number.isFinite(e.year))throw new Error('Saved chronicle data is invalid.');
     for(const r of s.rivals)if(typeof r.id!=='string'||typeof r.name!=='string'||!r.ruler||!r.heir||typeof r.ruler.name!=='string'||!Number.isFinite(r.ruler.age)||!Number.isFinite(r.heir.age)||!Number.isFinite(r.relation)||!Number.isFinite(r.truceUntil))throw new Error('Saved rival dynasty is invalid.');
     for(const r of s.rivals)if(r.allianceUntil!==undefined&&(!Number.isInteger(r.allianceUntil)||r.allianceUntil<0||r.allianceUntil>10020)||['allied','alliance'].some(field=>r[field]!==undefined&&typeof r[field]!=='boolean'))throw new Error('Saved alliance record is invalid.');
+    ensureMarriageCandidates(s);
+    migrateAllianceHistory(s);
     validateValley(s);ensureDungeons(s,{validate:true});ensureMissions(s,{validate:true});
     for(const q of s.quests)if(typeof q.id!=='string'||typeof q.title!=='string'||!Number.isFinite(q.reward))throw new Error('Saved quest is invalid.');
     for(const item of s.heirlooms)if(typeof item.id!=='string'||typeof item.name!=='string'||!Array.isArray(item.history)||!Number.isFinite(item.bonus))throw new Error('Saved heirloom is invalid.');

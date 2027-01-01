@@ -4,6 +4,7 @@ import {appointmentFor,appointmentForPerson,explorationDepthLimit} from './appoi
 import {remotePerson,locallyKnown,beginObservation,endObservation,personLocation,knowledgeView,characterKnowledgeView,observe} from './knowledge.mjs';
 import {recordPersonalExpedition} from './personal-goals.mjs';
 import {resolveDeath} from './family.mjs';
+import {ensureMarriageCandidates, ageMarriageCandidates} from './marriage.mjs';
 import {expeditionDeathRisk,woundDeathRisk,ruthless} from './mortality.mjs';
 import {cardModifiers, recordCardEvent} from './cards.mjs';
 import {isCore} from './rules.mjs';
@@ -15,6 +16,7 @@ const available = (s, p) => p && !['Deceased', 'Rebel', 'Exiled'].includes(p.rol
 const armyFor = (s, id = knowledgeView(s).selectedArmy) => s.armies.find(a => a.id === (id ?? knowledgeView(s).selectedArmy) && person(s,a.leaderId) && !['Deceased','Rebel','Exiled'].includes(person(s,a.leaderId).role));
 const nearby = (s, poi, army) => poi && army && army.hp > 0 && distance(poi, army) <= 1;
 const eventChoice = (id, label, detail) => ({id, label, detail});
+export const CORE_RUIN_OBJECTIVE = 'Bring back a guardian’s treasure.';
 
 // Prefer the intended distance from home, then open country away from other
 // places. Mixing in the seed breaks ties without spending a gameplay roll. The
@@ -32,6 +34,7 @@ export function initCampaign(s) {
     {id:'reed',name:'House Reed',ruler:{name:'Lady Mina',age:39,trait:'Thoughtful'},heir:{name:'Itsuki',age:18},relation:10,truceUntil:999,goal:'Prosper through trade',tradeUntil:0,allianceUntil:0}
   ];
   if(isCore(s))s.rivals.find(r=>r.id==='reed').truceUntil=VALLEY.reedPeace;
+  ensureMarriageCandidates(s);
   s.expedition = null; s.event = null; s.lastBattle = null; s.lastNpc = []; s.yearReport = [];
   s.campaign = {won:false,ended:false,continued:false,reason:''};
   s.traditions ||= {valor:0,care:0,craft:0}; s.memorials ||= []; s.milestones ||= [];
@@ -56,7 +59,7 @@ export function initCampaign(s) {
   s.quests = [
     {id:'signal',title:'Light the old signal',description:'Visit the watchtower to chart the valley.',done:false,reward:15},
     {id:'caravan',title:'A safe road home',description:'Find the lost caravan and escort it back to the realm.',done:false,reward:25},
-    {id:'relic',title:'Something worth inheriting',description:'Return from a ruin with an heirloom.',done:false,reward:20},
+    {id:'relic',title:'Something worth inheriting',description:isCore(s)?CORE_RUIN_OBJECTIVE:'Return from a ruin with an heirloom.',done:false,reward:20},
     {id:'succession',title:'A banner passed on',description:'Prepare an adult heir and begin the next generation.',done:false,reward:25}
   ];
 }
@@ -70,17 +73,71 @@ function quest(s,id) {
 
 export {quest as completeQuest};
 function actionResult(allowed, reason, cost, label) {return {allowed:Boolean(allowed),reason:allowed?'':reason,cost,label};}
+// The offer, its treasury preview and the signed agreement use one price
+// and the same final paid year (inclusive).
+const TRADE_GOLD=6, ALLIANCE_GOLD=3, EXPEDITION_RELIEF=8;
+export function allianceBenefits(s,until,truceUntil=until){
+  const aid=isCore(s)?'':` Expedition danger falls by up to ${EXPEDITION_RELIEF} percentage points. This reduction does not stack across alliances.`;
+  const longer=truceUntil>until?` The separate truce lasts through Year ${truceUntil}.`:'';
+  const final=until===s.year?' This is the final alliance year.':'';
+  return `Peace and ${ALLIANCE_GOLD} gold per paid year through Year ${until}.${aid}${final}${longer}`;
+}
+
+// The old receipt did not store a price. Keep its date and correct only the
+// exact Core message, including copies in the status line and annual report.
+export function migrateAllianceHistory(s) {
+  if (!isCore(s)) return;
+  const receipts = new Map(s.rivals.map(({name}) => {
+    const oath = `${name} swears a ten-year alliance.`;
+    return [`${oath} Peace, annual gifts and support on expeditions follow.`, `${oath} Peace and annual gifts of ${ALLIANCE_GOLD} gold follow.`];
+  }));
+  const correct = text => receipts.get(text) ?? text;
+  for (const entry of s.log) if (entry.type === 'diplomacy') entry.text = correct(entry.text);
+  if (receipts.has(s.last)) s.last = correct(s.last);
+  s.yearReport = s.yearReport.map(correct);
+}
+
+export const treatyIncome=(r,year)=>({
+  trade:r.tradeUntil>=year?TRADE_GOLD:0,
+  alliance:r.allianceUntil>=year?ALLIANCE_GOLD:0
+});
+export const craftIncome=craft=>Math.min(10,Math.floor((craft||0)/5));
+function diplomaticDraft(s,r,action){
+  const rivalId=r.id,premium=treatyPremium(s,r);
+  if(action==='trade')return {rivalId,cost:15,tradeUntil:s.year+4};
+  if(action==='truce')return {rivalId,cost:25+premium,truceUntil:s.year+5};
+  if(action==='alliance')return {rivalId,cost:40+premium,allianceUntil:s.year+10,truceUntil:Math.max(r.truceUntil,s.year+10)};
+  return {rivalId,cost:premium,truceUntil:Math.max(r.truceUntil,s.year+3)};
+}
 export function campaignActionInfo(s, action, target) {
   if(!canPlay(s))return actionResult(false,'Continue or start a new campaign.','','Campaign ended');
   if(['trade','truce','alliance','hostage'].includes(action)) {
     const id=typeof target==='string'?target:target?.rivalId;
     const rival=s.rivals.find(r=>r.id===id);if(!rival)return actionResult(false,'Choose a rival house.','','Diplomacy');
-    const premium=treatyPremium(s,rival);
-    if(action==='trade')return actionResult(s.gold>=15&&s.court>=1&&!(rival.tradeUntil>=s.year),rival.tradeUntil>=s.year?'Trade is already active.':'Requires 15 gold and 1 court decision.','15 gold · 1 court','Open trade');
-    if(action==='truce')return actionResult(s.gold>=25+premium&&s.court>=1&&!(rival.truceUntil>=s.year),rival.truceUntil>=s.year?'A truce is already in effect.':`Requires ${25+premium} gold and 1 court decision.`,`${25+premium} gold · 1 court`,'Five-year truce');
-    if(action==='alliance')return actionResult(s.gold>=40+premium&&s.court>=1&&rival.relation>=0&&!(rival.allianceUntil>=s.year),rival.allianceUntil>=s.year?'Alliance is already in effect.':rival.relation<0?'Improve relations to at least 0 first.':`Requires ${40+premium} gold and 1 court decision.`,`${40+premium} gold · 1 court`,'Ten-year alliance');
+    const draft=diplomaticDraft(s,rival,action),fee=draft.cost;
+    const offer=(label,blocked='')=>{
+      const reason=blocked||(s.gold<fee||s.court<1?`Requires ${fee?fee+' gold and ':''}1 court decision.`:'');
+      const cost=`${fee?fee+' gold · ':''}1 court${action==='hostage'?' · 3 years abroad':''}`;
+      return {...actionResult(!reason,reason,cost,label),draft:blocked?null:draft};
+    };
+    if(action==='trade'){
+      const active=rival.tradeUntil>=s.year;
+      const detail=`${active?'Trade active.':'Improve relations.'} +${TRADE_GOLD} gold per year through Year ${active?rival.tradeUntil:draft.tradeUntil}.`;
+      return {...offer('Open trade',active?'Trade is already active.':''),active,detail};
+    }
+    if(action==='truce'){
+      const active=rival.truceUntil>=s.year;
+      return {...offer('Five-year truce',active?'A truce is already in effect.':''),active};
+    }
+    if(action==='alliance'){
+      const active=rival.allianceUntil>=s.year;
+      const detail=allianceBenefits(s,active?rival.allianceUntil:draft.allianceUntil,rival.truceUntil);
+      const blocked=active?'Alliance is already in effect.':rival.relation<0?'Improve relations to at least 0 first.':'';
+      return {...offer('Ten-year alliance',blocked),active,detail};
+    }
     const guest=living(s).find(p=>available(s,p)&&!s.expedition?.party?.includes(p.id)&&p.id!==s.ruler&&p.id!==s.heir&&p.age>=18&&['Child','Diplomat'].includes(p.role)&&!s.armies.some(a=>a.leaderId===p.id)&&!s.cities.some(c=>c.governorId===p.id));
-    return actionResult(guest&&s.court>=1&&s.gold>=premium,guest?`Requires ${premium?premium+' gold and ':''}1 court decision.`:'Requires a free adult relative or diplomat who is not heir.',`${premium?premium+' gold · ':''}1 court · 3 years abroad`,guest?`Send ${guest.name} as a court ward`:'Exchange a court ward');
+    if(guest)draft.guestId=guest.id;
+    return offer(guest?`Send ${guest.name} as a court ward`:'Exchange a court ward',guest?'':'Requires a free adult relative or diplomat who is not heir.');
   }
   const a=armyFor(s,typeof target==='object'?target?.armyId:null);
   if(a&&appointmentFor(s,a.id)&&['visit','expedition'].includes(action))return actionResult(false,'Recall this appointed banner before giving direct exploration orders.','','Independent command');
@@ -106,15 +163,16 @@ export function campaignActionInfo(s, action, target) {
 }
 
 export function diplomacy(s,rivalId,action='trade') {
-  const info=campaignActionInfo(s,action,rivalId);if(!info.allowed)return false;
-  const r=s.rivals.find(r=>r.id===rivalId),premium=treatyPremium(s,r);
-  if(action!=='trade'){s.gold-=premium;signTreaty(s,r);}
-  if(action==='trade'){s.gold-=15;spendCourt(s);r.tradeUntil=s.year+4;r.relation=clamp(r.relation+15,-100,100);note(s,`Trade opens with ${r.name}: +6 gold at each of the next four year ends. Relations improve.`, 'diplomacy');}
-  if(action==='truce'){s.gold-=25;spendCourt(s);r.truceUntil=s.year+5;r.relation=clamp(r.relation+20,-100,100);note(s,`${r.name} agrees to peace through year ${r.truceUntil}. Their armies will not attack while the truce lasts.`, 'diplomacy');}
-  if(action==='alliance'){s.gold-=40;spendCourt(s);r.allianceUntil=s.year+10;recordCardEvent(s,'alliance',{rivalId:r.id});r.truceUntil=Math.max(r.truceUntil,s.year+10);r.relation=clamp(r.relation+30,-100,100);note(s,`${r.name} swears a ten-year alliance. Peace, annual gifts and support on expeditions follow.`, 'diplomacy');}
+  const info=campaignActionInfo(s,action,rivalId);if(!info.allowed||!info.draft)return false;
+  const {cost,...terms}=info.draft,r=s.rivals.find(r=>r.id===terms.rivalId);
+  s.gold-=cost;spendCourt(s);
+  if(action!=='trade'){signTreaty(s,r);r.truceUntil=terms.truceUntil;}
+  if(action==='trade'){r.tradeUntil=terms.tradeUntil;r.relation=clamp(r.relation+15,-100,100);note(s,`Trade opens with ${r.name}: +${TRADE_GOLD} gold at each of the next four year ends. Relations improve.`, 'diplomacy');}
+  if(action==='truce'){r.relation=clamp(r.relation+20,-100,100);note(s,`${r.name} agrees to peace through year ${r.truceUntil}. Their armies will not attack while the truce lasts.`, 'diplomacy');}
+  if(action==='alliance'){r.allianceUntil=terms.allianceUntil;recordCardEvent(s,'alliance',{rivalId:r.id});r.relation=clamp(r.relation+30,-100,100);note(s,`${r.name} swears a ten-year alliance. You paid ${cost} gold and 1 court decision. ${allianceBenefits(s,r.allianceUntil,r.truceUntil)}`, 'diplomacy');}
   if(action==='hostage'){
-    const p=living(s).find(p=>available(s,p)&&!s.expedition?.party?.includes(p.id)&&p.id!==s.ruler&&p.id!==s.heir&&p.age>=18&&['Child','Diplomat'].includes(p.role)&&!s.armies.some(a=>a.leaderId===p.id)&&!s.cities.some(c=>c.governorId===p.id));
-    if(!p)return false;stopAdultInitiative(s,p);spendCourt(s);p.awayUntil=s.year+2;p.guestOf=r.id;r.relation=clamp(r.relation+25,-100,100);r.truceUntil=Math.max(r.truceUntil,s.year+3);note(s,`${p.name} joins ${r.name} as an honoured court ward for three years, guaranteeing peace while abroad.`, 'diplomacy');
+    const p=person(s,terms.guestId);
+    stopAdultInitiative(s,p);p.awayUntil=s.year+2;p.guestOf=r.id;r.relation=clamp(r.relation+25,-100,100);note(s,`${p.name} joins ${r.name} as an honoured court ward for three years, guaranteeing peace while abroad.`, 'diplomacy');
   }
   return true;
 }
@@ -152,7 +210,7 @@ export function startExpedition(s,poiId,partyIds,armyId=knowledgeView(s).selecte
 export function expeditionForecast(s,ex=s.expedition,politics=s.rivals,beneficiary=s.ruler) {
   if(!ex)return {danger:0,deathRisk:0};
   const prowess=ex.party.reduce((n,id)=>n+(person(s,id)?.attrs.martial||0),0);
-  const alliance=(politics||[]).some(r=>r.allianceUntil>=s.year)?8:0;
+  const alliance=(politics||[]).some(r=>r.allianceUntil>=s.year)?EXPEDITION_RELIEF:0;
   const danger=clamp(10+(ex.depth+1)*16-prowess-alliance-cardModifiers(s,beneficiary).expeditionRisk,5,80);
   return {danger,deathRisk:expeditionDeathRisk(s,ex.depth+1,danger)};
 }
@@ -165,6 +223,9 @@ function resolveExpedition(s,choice,ex,finish,beneficiary=s.ruler){
   const party=ex.party.map(id=>person(s,id)).filter(p=>p&&p.role!=='Deceased');
   const a=armyFor(s,ex.armyId),poi=s.pois.find(p=>p.id===ex.poiId);
   if(choice==='return'){
+    // A Core party already in a pre-dungeon ruin still earns its original reward.
+    const credit=isCore(s)&&ex.depth>=2&&s.quests.some(q=>q.id==='relic'&&!q.done)
+      ? ' The heirloom from this earlier expedition counts as a guardian’s treasure.' : '';
     s.gold+=ex.loot;
     if(ex.depth>=2){
       const holder=party[0]||ruler(s);const item={id:uid(s,'relic'),name:ex.depth>=4?'The Dawn Standard':'Ancestral Compass',holderId:holder.id,bonus:1,appliedBonus:holder.attrs.leadership<12?1:0,history:[`Recovered from ${poi.name} by ${holder.name}, year ${s.year}`]};
@@ -172,7 +233,7 @@ function resolveExpedition(s,choice,ex,finish,beneficiary=s.ruler){
     }
     if(ex.depth>0){poi.done=true;recordCardEvent(s,'expedition',{poiId:poi.id});}
     for(const p of party)p.stress=clamp(p.stress-5);
-    note(s,`The expedition returns with ${ex.loot} gold${ex.depth>=2?' and a family heirloom':''}. ${ex.depth===0?'The ruin remains unexplored.':poi.name+' is recorded in the family chronicle.'}`, 'expedition');
+    note(s,`The expedition returns with ${ex.loot} gold${ex.depth>=2?' and a family heirloom':''}. ${ex.depth===0?'The ruin remains unexplored.':poi.name+' is recorded in the family chronicle.'}${credit}`, 'expedition');
     recordPersonalExpedition(s,{partyIds:[...ex.party],poiId:ex.poiId,depth:ex.depth});
     finish();return true;
   }
@@ -382,6 +443,7 @@ export function checkObjective(s) {
 export function yearCampaign(s) {
   if(!canPlay(s))return;
   reviewStewardship(s);
+  ageMarriageCandidates(s);
   for(const r of s.rivals){
     r.ruler.age++;r.heir.age++;
     if(r.ruler.age>=s.settings.lifespan){
@@ -391,16 +453,16 @@ export function yearCampaign(s) {
       r.relation=clamp(r.relation+(r.ruler.trait==='Ambitious'?-15:10),-100,100);
       note(s,`${old} of ${r.name} dies. ${r.ruler.name} inherits and seeks to ${r.goal.toLowerCase()}.`, 'diplomacy');
     }
-    if(r.tradeUntil>=s.year)s.gold+=6;
-    if(r.allianceUntil>=s.year){s.gold+=3;r.relation=clamp(r.relation+1,-100,100)}
+    const income=treatyIncome(r,s.year);
+    s.gold+=income.trade+income.alliance;
+    if(income.alliance)r.relation=clamp(r.relation+1,-100,100);
     if(r.truceUntil===s.year-1)note(s,`The truce with ${r.name} has expired. Their armies may act against you again.`, 'diplomacy');
   }
   for(const p of living(s))if(p.guestOf&&p.awayUntil<s.year){
     p.attrs.diplomacy=clamp(p.attrs.diplomacy+2,1,12);note(s,`${p.name} returns from ${s.rivals.find(r=>r.id===p.guestOf)?.name||'the neighbouring court'}, wiser in diplomacy.`, 'family');delete p.guestOf;delete p.awayUntil;
   }
   if(s.generation>=2)quest(s,'succession');
-  const traditionBonus=Math.floor((s.traditions.craft||0)/5);
-  if(traditionBonus>0)s.gold+=Math.min(10,traditionBonus);
+  s.gold+=craftIncome(s.traditions.craft);
   if((s.traditions.care||0)>=5)for(const p of living(s)){const observation=beginObservation(s,{source:p.id,location:personLocation(s,p.id)});p.stress=clamp(p.stress-2);endObservation(s,observation);}
   if((s.traditions.valor||0)>=5)for(const a of s.armies){const observation=beginObservation(s,{source:a.leaderId,location:a});a.hp=Math.min(100,a.hp+2);endObservation(s,observation);}
   if(!s.event)s.event=annualEvent(s);
