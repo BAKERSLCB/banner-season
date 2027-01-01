@@ -2,6 +2,8 @@
 
 A browser-local strategy prototype about a realm that persists across its heroes' lives. The expansion goal is a complete three-generation campaign, with compact playable systems from each of the eight proposed phases.
 
+See the [design plan and GitHub issues](docs/design/banner-season/README.md) for proposed changes to political marriages, rival houses and the next playtests.
+
 ## Play locally
 
 Run `npm run dev`, then open `http://127.0.0.1:4173`. No dependency installation or build is needed. The hosted Site uses the files in `dist/` directly.
